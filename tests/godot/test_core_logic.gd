@@ -30,6 +30,7 @@ func run_all() -> void:
 	FailFast.test_capture_mode = true
 	_test_fail_fast()
 	_test_responsive_layout()
+	_test_weighted_selector()
 	_test_config_manager()
 	_test_game_session()
 	_test_rainbow_math()
@@ -160,6 +161,181 @@ func _test_responsive_layout() -> void:
 	assert_true(FailFast.has_error(), "ResponsiveLayout rejects negative override_diag_inches")
 
 
+func _test_weighted_selector() -> void:
+	# Happy path 1: Valid companion .uid file and initial unseen memory
+	FailFast.clear_last_error()
+	var uid_text: String = FileAccess.get_file_as_string("res://godot_scripts/weighted_selector.gd.uid").strip_edges()
+	assert_true(
+		ResourceUID.text_to_id(uid_text) != ResourceUID.INVALID_ID,
+		"weighted_selector.gd.uid contains a valid ResourceUID"
+	)
+
+	var seeded_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	seeded_rng.seed = 42
+	var ws: WeightedSelector = WeightedSelector.new({}, seeded_rng)
+	assert_false(FailFast.has_error(), "WeightedSelector initializes cleanly with empty memory")
+	assert_eq_str(str(ws.get_memory_for_symbol("A")), "[0, 0, 0, 0, 0, 0, 0, 0]", "Unseen uppercase 'A' starts at all 0s")
+	assert_eq_str(str(ws.get_memory_for_symbol("a")), "[0, 0, 0, 0, 0, 0, 0, 0]", "Unseen lowercase 'a' starts at all 0s")
+	assert_eq_str(str(ws.get_memory_for_symbol("1")), "[0, 0, 0, 0, 0, 0, 0, 0]", "Unseen digit '1' starts at all 0s")
+
+	# Happy path 2: Base weights and weight(x, r) match specification examples exactly
+	assert_eq_int(WeightedSelector.compute_base_weight_from_history([0, 0, 0, 0, 0, 0, 0, 0]), 255, "All wrong/unseen base weight == 255")
+	assert_eq_int(WeightedSelector.compute_base_weight_from_history([1, 1, 1, 1, 0, 0, 0, 0]), 240, "Recent 4 wrong base weight == 240")
+	assert_eq_int(WeightedSelector.compute_base_weight_from_history([0, 0, 0, 0, 1, 1, 1, 1]), 15, "Old 4 wrong / recent 4 right base weight == 15")
+	assert_eq_int(WeightedSelector.compute_base_weight_from_history([1, 1, 1, 1, 1, 1, 1, 1]), 0, "Mastered base weight == 0")
+
+	# Happy path 3: record_guess shifts oldest->newest (0..7) and keeps uppercase/lowercase distinct
+	for _i: int in range(4):
+		ws.record_guess("A", true)
+	for _i: int in range(4):
+		ws.record_guess("A", false)
+	for _i: int in range(4):
+		ws.record_guess("a", false)
+	for _i: int in range(4):
+		ws.record_guess("a", true)
+
+	assert_eq_str(str(ws.get_memory_for_symbol("A")), "[1, 1, 1, 1, 0, 0, 0, 0]", "Uppercase 'A' tracks oldest->newest separately")
+	assert_eq_str(str(ws.get_memory_for_symbol("a")), "[0, 0, 0, 0, 1, 1, 1, 1]", "Lowercase 'a' tracks oldest->newest separately")
+	assert_eq_str(str(ws.get_memory_for_symbol("1")), "[0, 0, 0, 0, 0, 0, 0, 0]", "Untouched '1' remains unseen")
+	assert_eq_int(ws.compute_weight("A", 1), 241, "weight('A', 1) == 240 + 1")
+	assert_eq_int(ws.compute_weight("a", 1), 16, "weight('a', 1) == 15 + 1")
+	assert_eq_int(ws.compute_weight("a", 256), 271, "weight('a', 256) == 15 + 256")
+	assert_eq_int(ws.compute_weight("a", 1024), 1039, "weight('a', 1024) == 15 + 1024")
+	ws.record_guess("a", true)
+	assert_eq_str(str(ws.get_memory_for_symbol("a")), "[0, 0, 0, 1, 1, 1, 1, 1]", "9th guess shifts oldest entry out")
+
+	# Happy path 4: r schedule cycles through permutations of [1, 128, 256, 1024]
+	for cycle: int in range(3):
+		var seen_r: Dictionary = {}
+		for _step: int in range(4):
+			var r_val: int = ws.next_round_r()
+			assert_true(r_val in [1, 128, 256, 1024], "r_val %d is valid schedule element (cycle %d)" % [r_val, cycle])
+			seen_r[r_val] = true
+		assert_eq_int(seen_r.size(), 4, "Every 4-round cycle covers all 4 r values without repeats (cycle %d)" % cycle)
+
+	# Happy path 5: Weighted target & distractor distribution properties
+	var dist_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	dist_rng.seed = 2026
+	var dist_mem: Dictionary = {
+		"A": [1, 1, 1, 1, 1, 1, 1, 1],
+		"B": [1, 1, 1, 1, 1, 1, 1, 1],
+		"C": [1, 1, 1, 1, 1, 1, 1, 1],
+		"D": [1, 1, 1, 1, 1, 1, 1, 1],
+		"1": [1, 1, 1, 1, 1, 1, 1, 1],
+	}
+	var dist_ws: WeightedSelector = WeightedSelector.new(dist_mem, dist_rng)
+	var a_lower_r1_hits: int = 0
+	for _t: int in range(1000):
+		if dist_ws.select_target(["A", "a"], 1) == "a":
+			a_lower_r1_hits += 1
+	assert_true(a_lower_r1_hits >= 980, "With r=1, unlearned 'a' (256) dominates mastered 'A' (1) (%d/1000)" % a_lower_r1_hits)
+
+	var a_upper_r1024_hits: int = 0
+	for _t: int in range(1000):
+		if dist_ws.select_target(["A", "a"], 1024) == "A":
+			a_upper_r1024_hits += 1
+	assert_true(a_upper_r1024_hits >= 350, "With r=1024, mastered 'A' (1024 vs 1279) is still reviewed (%d/1000)" % a_upper_r1024_hits)
+
+	var b_lower_dist_hits: int = 0
+	var b_upper_dist_hits: int = 0
+	var no_case_collision: bool = true
+	for _t: int in range(600):
+		var picks: Array[String] = dist_ws.select_distractors(["B", "b", "C", "D", "1"], 3)
+		assert_eq_int(picks.size(), 3, "select_distractors returns requested count 3")
+		if picks.has("B") and picks.has("b"):
+			no_case_collision = false
+		if picks.has("b"):
+			b_lower_dist_hits += 1
+		if picks.has("B"):
+			b_upper_dist_hits += 1
+	assert_true(no_case_collision, "select_distractors never picks both 'B' and 'b' in the same round")
+	assert_true(
+		b_lower_dist_hits > b_upper_dist_hits,
+		"Distractor selection (r=256) favors unlearned 'b' (%d) over mastered 'B' (%d)" % [b_lower_dist_hits, b_upper_dist_hits]
+	)
+	assert_eq_int(dist_ws.select_distractors(["B", "C"], 0).size(), 0, "select_distractors with count=0 returns []")
+	assert_false(FailFast.has_error(), "WeightedSelector happy paths completed without errors")
+
+	# Failure paths: history validation, constructor, getters/recorders, weight, selection
+	FailFast.clear_last_error()
+	WeightedSelector.compute_base_weight_from_history([0, 0, 0, 0, 0, 0, 0])
+	assert_true(FailFast.has_error(), "Rejects history array with length != 8")
+
+	FailFast.clear_last_error()
+	WeightedSelector.compute_base_weight_from_history([0, 2, 0, 0, 0, 0, 0, 0])
+	assert_true(FailFast.has_error(), "Rejects history array containing value 2")
+
+	FailFast.clear_last_error()
+	WeightedSelector.validate_history_array([true, 0, 0, 0, 0, 0, 0, 0], "bad_bool")
+	assert_true(FailFast.has_error(), "Rejects boolean element in history array")
+
+	FailFast.clear_last_error()
+	WeightedSelector.validate_history_array("not_an_array", "bad_type")
+	assert_true(FailFast.has_error(), "Rejects non-Array history")
+
+	FailFast.clear_last_error()
+	WeightedSelector.new({"": [0, 0, 0, 0, 0, 0, 0, 0]})
+	assert_true(FailFast.has_error(), "WeightedSelector rejects empty symbol key in initial memory")
+
+	FailFast.clear_last_error()
+	WeightedSelector.new({"A": [0, 1]})
+	assert_true(FailFast.has_error(), "WeightedSelector rejects short history array in initial memory")
+
+	FailFast.clear_last_error()
+	ws.get_memory_for_symbol("")
+	assert_true(FailFast.has_error(), "get_memory_for_symbol rejects empty string")
+
+	FailFast.clear_last_error()
+	ws.record_guess("   ", true)
+	assert_true(FailFast.has_error(), "record_guess rejects whitespace string")
+
+	FailFast.clear_last_error()
+	ws.compute_weight("", 1)
+	assert_true(FailFast.has_error(), "compute_weight rejects empty symbol")
+
+	FailFast.clear_last_error()
+	ws.compute_weight("A", 0)
+	assert_true(FailFast.has_error(), "compute_weight rejects r=0")
+
+	FailFast.clear_last_error()
+	WeightedSelector.pick_weighted_index([1, 2], null)
+	assert_true(FailFast.has_error(), "pick_weighted_index rejects null rng")
+
+	FailFast.clear_last_error()
+	var empty_w: Array[int] = []
+	WeightedSelector.pick_weighted_index(empty_w, seeded_rng)
+	assert_true(FailFast.has_error(), "pick_weighted_index rejects empty weights")
+
+	FailFast.clear_last_error()
+	WeightedSelector.pick_weighted_index([10, 0], seeded_rng)
+	assert_true(FailFast.has_error(), "pick_weighted_index rejects zero weight")
+
+	FailFast.clear_last_error()
+	var empty_syms: Array[String] = []
+	ws.select_target(empty_syms, 1)
+	assert_true(FailFast.has_error(), "select_target rejects empty candidates")
+
+	FailFast.clear_last_error()
+	ws.select_target(["A", ""], 1)
+	assert_true(FailFast.has_error(), "select_target rejects empty symbol in candidates")
+
+	FailFast.clear_last_error()
+	ws.select_target(["A", "B"], -5)
+	assert_true(FailFast.has_error(), "select_target rejects negative r")
+
+	FailFast.clear_last_error()
+	ws.select_distractors(["B", "C"], -1)
+	assert_true(FailFast.has_error(), "select_distractors rejects negative count")
+
+	FailFast.clear_last_error()
+	ws.select_distractors(["B", "b"], 2)
+	assert_true(FailFast.has_error(), "select_distractors rejects insufficient distinct case-groups")
+
+	FailFast.clear_last_error()
+	WeightedSelector.shuffle_string_array(["A", "B"], null)
+	assert_true(FailFast.has_error(), "shuffle_string_array rejects null rng")
+
+
 func _test_config_manager() -> void:
 	# Happy path 1: Multi-profile creation, switching active profile, rename, save, and reload
 	FailFast.clear_last_error()
@@ -179,6 +355,11 @@ func _test_config_manager() -> void:
 	default_cfg.selected_symbols = ["A", "B", "C", "D", "E", "1", "2"]
 	default_cfg.ask_letter_sounds = true
 	default_cfg.lang_english = true
+	default_cfg.get_active_profile().symbol_memory = {
+		"A": [1, 1, 1, 1, 1, 1, 1, 1],
+		"a": [0, 0, 0, 0, 1, 1, 1, 1],
+		"1": [1, 0, 1, 0, 1, 0, 1, 0],
+	}
 	assert_true(ConfigManager.save_config(default_cfg, test_path), "Multi-profile config saves to disk")
 
 	var loaded: ConfigManager.GameConfigData = ConfigManager.load_config(test_path)
@@ -188,6 +369,30 @@ func _test_config_manager() -> void:
 	assert_eq_int(loaded.selected_symbols.size(), 7, "Loaded profile symbols preserved")
 	assert_true(loaded.ask_letter_sounds, "Loaded profile prompt mode preserved")
 	assert_true(loaded.lang_english, "Loaded profile language preserved")
+	assert_eq_str(
+		str(loaded.get_active_profile().symbol_memory.get("A", [])),
+		"[1, 1, 1, 1, 1, 1, 1, 1]",
+		"Loaded profile preserves uppercase 'A' memory"
+	)
+	assert_eq_str(
+		str(loaded.get_active_profile().symbol_memory.get("a", [])),
+		"[0, 0, 0, 0, 1, 1, 1, 1]",
+		"Loaded profile preserves lowercase 'a' memory"
+	)
+	assert_eq_str(
+		str(loaded.get_active_profile().symbol_memory.get("1", [])),
+		"[1, 0, 1, 0, 1, 0, 1, 0]",
+		"Loaded profile preserves digit '1' memory"
+	)
+	assert_eq_int(loaded.profiles[0].symbol_memory.size(), 0, "Other profiles stay isolated with empty memory")
+
+	var dup_p: ConfigManager.UserProfile = loaded.get_active_profile().duplicate_profile()
+	(dup_p.symbol_memory["A"] as Array[int])[0] = 0
+	assert_eq_int(
+		(loaded.get_active_profile().symbol_memory["A"] as Array[int])[0],
+		1,
+		"duplicate_profile deep-copies symbol_memory without aliasing"
+	)
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(test_path))
 
 	# Happy path 2: Legacy single-profile migration to 6 profiles
@@ -250,6 +455,29 @@ func _test_config_manager() -> void:
 	assert_false(bad_p4.validate(), "Rejects unknown symbol '99'")
 	assert_true(FailFast.has_error(), "FailFast triggered for unknown symbol")
 
+	# Failure path 4: Invalid symbol_memory entries in UserProfile.validate() & from_dict()
+	FailFast.clear_last_error()
+	var bad_mem_p1: ConfigManager.UserProfile = ConfigManager.UserProfile.new(
+		"P5", symbols, true, false, true, false, {"99": [0, 0, 0, 0, 0, 0, 0, 0]}
+	)
+	assert_false(bad_mem_p1.validate(), "Rejects unknown symbol '99' in symbol_memory")
+	assert_true(FailFast.has_error(), "FailFast triggered for unknown symbol in symbol_memory")
+
+	FailFast.clear_last_error()
+	var bad_mem_p2: ConfigManager.UserProfile = ConfigManager.UserProfile.new(
+		"P6", symbols, true, false, true, false, {"A": [0, 1]}
+	)
+	assert_false(bad_mem_p2.validate(), "Rejects invalid length in symbol_memory")
+	assert_true(FailFast.has_error(), "FailFast triggered for invalid length in symbol_memory")
+
+	FailFast.clear_last_error()
+	ConfigManager.UserProfile.from_dict({"name": "BadDict", "symbol_memory": "not_a_dict"}, "BadDict")
+	assert_true(FailFast.has_error(), "from_dict rejects non-Dictionary symbol_memory")
+
+	FailFast.clear_last_error()
+	ConfigManager.UserProfile.from_dict({"name": "BadBit", "symbol_memory": {"A": [0.0, 1.5, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]}}, "BadBit")
+	assert_true(FailFast.has_error(), "from_dict rejects non-binary float 1.5 in symbol_memory")
+
 
 func _test_game_session() -> void:
 	# Happy path: 10 rounds progression, card counts (3, 4, 5), phonetic rules, scoring
@@ -280,11 +508,59 @@ func _test_game_session() -> void:
 	assert_eq_int(session.score, 10, "Perfect game scores 10")
 	assert_eq_int(session.get_star_rating(), 3, "Score 10 gets 3 star rating")
 
-	# Failure path 1: initializing with < 5 symbols or no prompt modes
+	# Happy path 2: Weighted selection integration & first-attempt memory recording
+	FailFast.clear_last_error()
+	var mem: Dictionary = {}
+	var sess_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	sess_rng.seed = 99
+	var shared_ws: WeightedSelector = WeightedSelector.new(mem, sess_rng)
+	var weighted_pool: Array[String] = ["A", "a", "B", "C", "D", "1", "2"]
+	var ws_session: GameSession = GameSession.new(weighted_pool, true, false, true, false, shared_ws)
+	assert_true(ws_session.current_round.round_r in [1, 128, 256, 1024], "Round records valid r schedule value")
+
+	# Round 1: Wrong guess first, then second wrong guess, then right guess -> memory records 0 once
+	var r1_target: String = ws_session.current_round.target_symbol
+	var r1_wrong: String = ""
+	for sym: String in ws_session.current_round.displayed_symbols:
+		if sym != r1_target:
+			r1_wrong = sym
+			break
+	assert_false(ws_session.process_guess(r1_wrong), "Wrong guess returns false")
+	assert_eq_int((mem[r1_target] as Array[int])[7], 0, "First-attempt wrong guess records 0 in memory[target][7]")
+	assert_true(ws_session.process_guess(r1_target), "Subsequent right guess solves round")
+	assert_eq_int((mem[r1_target] as Array[int])[7], 0, "Solving after a wrong guess does not overwrite 0 with 1")
+	assert_eq_int(ws_session.score, 0, "Score stays 0 after failed first attempt")
+
+	# Round 2: Right guess on first attempt -> memory records 1
+	assert_true(ws_session.advance_to_next_round(), "Advances to round 2")
+	var r2_target: String = ws_session.current_round.target_symbol
+	assert_true(ws_session.process_guess(r2_target), "Direct right guess solves round 2")
+	assert_eq_int((mem[r2_target] as Array[int])[7], 1, "First-attempt right guess records 1 in memory[target][7]")
+	assert_eq_int(ws_session.score, 1, "Score increments to 1")
+
+	# Check uniqueness (no duplicate case-insensitive letters on same board)
+	var seen_upper_disp: Dictionary = {}
+	for disp: String in ws_session.current_round.displayed_symbols:
+		seen_upper_disp[disp.to_upper()] = true
+	assert_eq_int(
+		seen_upper_disp.size(),
+		ws_session.current_round.displayed_symbols.size(),
+		"Round displayed symbols have no duplicate case-insensitive letters"
+	)
+
+	# Failure path 1: initializing with < 5 symbols, duplicates reducing below 5, or empty pool entry
 	FailFast.clear_last_error()
 	var tiny_pool: Array[String] = ["A", "B", "C"]
 	GameSession.new(tiny_pool, true, false)
 	assert_true(FailFast.has_error(), "GameSession fails fast on < 5 symbols")
+
+	FailFast.clear_last_error()
+	GameSession.new(["A", "A", "B", "C", "D"], true, false)
+	assert_true(FailFast.has_error(), "GameSession fails fast when deduplicated pool has < 5 symbols")
+
+	FailFast.clear_last_error()
+	GameSession.new(["A", "", "B", "C", "D", "E"], true, false)
+	assert_true(FailFast.has_error(), "GameSession fails fast on empty symbol entry")
 
 	# Failure path 2: advancing before solving or guessing after game over
 	FailFast.clear_last_error()
