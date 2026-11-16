@@ -33,6 +33,7 @@ class UserProfile extends RefCounted:
 	var ask_letter_sounds: bool = false
 	var lang_french: bool = true
 	var lang_english: bool = false
+	var symbol_memory: Dictionary = {}
 
 	func _init(
 		p_name: String,
@@ -40,7 +41,8 @@ class UserProfile extends RefCounted:
 		ask_names: bool,
 		ask_sounds: bool,
 		p_lang_french: bool = true,
-		p_lang_english: bool = false
+		p_lang_english: bool = false,
+		p_symbol_memory: Dictionary = {}
 	) -> void:
 		self.name = p_name.strip_edges()
 		self.selected_symbols = symbols.duplicate()
@@ -48,6 +50,30 @@ class UserProfile extends RefCounted:
 		self.ask_letter_sounds = ask_sounds
 		self.lang_french = p_lang_french
 		self.lang_english = p_lang_english
+		self.symbol_memory = _clone_memory_dict(p_symbol_memory)
+
+	static func _clone_memory_dict(raw_mem: Dictionary) -> Dictionary:
+		var cloned: Dictionary = {}
+		for k_var: Variant in raw_mem.keys():
+			var v_var: Variant = raw_mem[k_var]
+			if typeof(v_var) == TYPE_ARRAY:
+				var src_arr: Array = v_var
+				var all_ints: bool = true
+				for elem: Variant in src_arr:
+					if typeof(elem) != TYPE_INT:
+						all_ints = false
+						break
+				if all_ints:
+					var typed_copy: Array[int] = []
+					for elem: Variant in src_arr:
+						typed_copy.append(int(elem))
+					cloned[k_var] = typed_copy
+				else:
+					# Preserve malformed entries untouched so validate() can fail fast on them.
+					cloned[k_var] = src_arr.duplicate()
+			else:
+				cloned[k_var] = v_var
+		return cloned
 
 	func validate() -> bool:
 		if self.name.is_empty():
@@ -76,6 +102,17 @@ class UserProfile extends RefCounted:
 			if not valid_pool.has(sym):
 				FailFast.fail("CRITICAL: Unknown symbol '%s' in selected_symbols." % sym)
 				return false
+
+		for k_var: Variant in self.symbol_memory.keys():
+			if typeof(k_var) != TYPE_STRING or not valid_pool.has(str(k_var)):
+				FailFast.fail("CRITICAL: Unknown symbol '%s' in symbol_memory." % str(k_var))
+				return false
+			var sym_key: String = str(k_var)
+			if not WeightedSelector.validate_history_array(
+				self.symbol_memory[k_var],
+				"symbol_memory['%s']" % sym_key
+			):
+				return false
 		return true
 
 	func duplicate_profile() -> UserProfile:
@@ -85,10 +122,18 @@ class UserProfile extends RefCounted:
 			self.ask_letter_names,
 			self.ask_letter_sounds,
 			self.lang_french,
-			self.lang_english
+			self.lang_english,
+			self.symbol_memory
 		)
 
 	func to_dict() -> Dictionary:
+		var serialized_memory: Dictionary = {}
+		for k_var: Variant in self.symbol_memory.keys():
+			var val_var: Variant = self.symbol_memory[k_var]
+			if typeof(val_var) == TYPE_ARRAY:
+				serialized_memory[str(k_var)] = (val_var as Array).duplicate()
+			else:
+				serialized_memory[str(k_var)] = val_var
 		return {
 			"name": self.name,
 			"selected_symbols": self.selected_symbols,
@@ -96,7 +141,63 @@ class UserProfile extends RefCounted:
 			"ask_letter_sounds": self.ask_letter_sounds,
 			"lang_french": self.lang_french,
 			"lang_english": self.lang_english,
+			"symbol_memory": serialized_memory,
 		}
+
+	static func _parse_symbol_memory(data: Dictionary) -> Dictionary:
+		var parsed: Dictionary = {}
+		if not data.has("symbol_memory"):
+			return parsed
+		var raw_mem_var: Variant = data["symbol_memory"]
+		if not (raw_mem_var is Dictionary):
+			FailFast.fail("CRITICAL: symbol_memory in config JSON must be a Dictionary.")
+			return parsed
+
+		var raw_mem: Dictionary = raw_mem_var
+		var valid_pool: Dictionary = ConfigManager.get_valid_symbol_set()
+		for k_var: Variant in raw_mem.keys():
+			if typeof(k_var) != TYPE_STRING or not valid_pool.has(str(k_var)):
+				FailFast.fail("CRITICAL: Unknown symbol '%s' in symbol_memory." % str(k_var))
+				continue
+			var sym_key: String = str(k_var)
+			var raw_arr_var: Variant = raw_mem[k_var]
+			if typeof(raw_arr_var) != TYPE_ARRAY:
+				FailFast.fail("CRITICAL: symbol_memory['%s'] must be an Array." % sym_key)
+				continue
+			var raw_arr: Array = raw_arr_var
+			if raw_arr.size() != WeightedSelector.MEMORY_LENGTH:
+				FailFast.fail(
+					"CRITICAL: symbol_memory['%s'] must have length %d, got %d."
+					% [sym_key, WeightedSelector.MEMORY_LENGTH, raw_arr.size()]
+				)
+				continue
+
+			var typed_hist: Array[int] = []
+			var valid_entry: bool = true
+			for idx: int in range(raw_arr.size()):
+				var bit_var: Variant = raw_arr[idx]
+				if typeof(bit_var) == TYPE_INT:
+					var b_int: int = int(bit_var)
+					if b_int != 0 and b_int != 1:
+						FailFast.fail("CRITICAL: symbol_memory['%s'][%d] must be 0 or 1, got %d." % [sym_key, idx, b_int])
+						valid_entry = false
+						break
+					typed_hist.append(b_int)
+				elif typeof(bit_var) == TYPE_FLOAT:
+					# JSON.parse yields floats for numeric literals; accept exact 0.0 / 1.0 only.
+					var b_flt: float = float(bit_var)
+					if is_nan(b_flt) or is_inf(b_flt) or (b_flt != 0.0 and b_flt != 1.0):
+						FailFast.fail("CRITICAL: symbol_memory['%s'][%d] must be 0 or 1, got %s." % [sym_key, idx, str(bit_var)])
+						valid_entry = false
+						break
+					typed_hist.append(int(b_flt))
+				else:
+					FailFast.fail("CRITICAL: symbol_memory['%s'][%d] must be 0 or 1." % [sym_key, idx])
+					valid_entry = false
+					break
+			if valid_entry:
+				parsed[sym_key] = typed_hist
+		return parsed
 
 	static func from_dict(data: Dictionary, fallback_name: String) -> UserProfile:
 		var p_name: String = str(data.get("name", fallback_name)).strip_edges()
@@ -114,8 +215,9 @@ class UserProfile extends RefCounted:
 		var is_fr: bool = ConfigManager.is_system_french()
 		var lang_fr: bool = bool(data.get("lang_french", is_fr))
 		var lang_en: bool = bool(data.get("lang_english", not is_fr))
+		var mem: Dictionary = _parse_symbol_memory(data)
 
-		return UserProfile.new(p_name, typed_symbols, ask_names, ask_sounds, lang_fr, lang_en)
+		return UserProfile.new(p_name, typed_symbols, ask_names, ask_sounds, lang_fr, lang_en, mem)
 
 
 class GameConfigData extends RefCounted:

@@ -356,10 +356,52 @@ func _test_views(host_control: Control) -> void:
 
 	var am: AudioManager = AudioManager.new("res://assets/audio")
 	host_control.add_child(am)
-	var session: GameSession = GameSession.new(cfg.selected_symbols, true, false)
+	var persist_cfg_path: String = "user://test_weighted_view_persist.json"
+	var persist_cfg: ConfigManager.GameConfigData = ConfigManager.create_default_config()
+	var persist_prof: ConfigManager.UserProfile = persist_cfg.get_active_profile()
+	var view_rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	view_rng.seed = 77
+	var view_ws: WeightedSelector = WeightedSelector.new(persist_prof.symbol_memory, view_rng)
+	var session: GameSession = GameSession.new(persist_prof.selected_symbols, true, false, true, false, view_ws)
 	var g_view: GameView = GameView.new(1920, 1080, 96, 27.0, session, am)
 	g_view.update(0.7)
 	assert_eq_str(g_view.phase, "WAITING_GUESS", "GameView enters WAITING_GUESS after fly-in")
+
+	# Click wrong card first, then target card -> profile memory records 0 and stays 0
+	var gv_t1: String = session.current_round.target_symbol
+	var wrong_card: CardItem = null
+	var target_card: CardItem = null
+	for c_item: CardItem in g_view.cards:
+		if c_item.symbol == gv_t1:
+			target_card = c_item
+		elif wrong_card == null:
+			wrong_card = c_item
+	g_view.handle_click(wrong_card.target_rect.get_center())
+	assert_true(persist_prof.symbol_memory.has(gv_t1), "Wrong click initializes profile memory entry for target")
+	assert_true((persist_prof.symbol_memory[gv_t1] as Array[int])[7] == 0, "Wrong click records 0 in profile symbol_memory")
+	g_view.handle_click(target_card.target_rect.get_center())
+	assert_true((persist_prof.symbol_memory[gv_t1] as Array[int])[7] == 0, "Correct finish keeps 0 for failed round")
+
+	# Advance past SOLVED_FEEDBACK and FLYING_OUT into Round 2, then click target directly -> records 1
+	am.stop_all()
+	g_view.update(1.0)
+	g_view.update(0.9)
+	g_view.update(0.7)
+	assert_eq_str(g_view.phase, "WAITING_GUESS", "GameView transitions to Round 2 WAITING_GUESS")
+	var gv_t2: String = session.current_round.target_symbol
+	for c_item: CardItem in g_view.cards:
+		if c_item.symbol == gv_t2:
+			g_view.handle_click(c_item.target_rect.get_center())
+			break
+	assert_true((persist_prof.symbol_memory[gv_t2] as Array[int])[7] == 1, "First-attempt click records 1 in profile symbol_memory")
+
+	ConfigManager.save_config(persist_cfg, persist_cfg_path)
+	var reloaded_cfg: ConfigManager.GameConfigData = ConfigManager.load_config(persist_cfg_path)
+	var reloaded_mem: Dictionary = reloaded_cfg.get_active_profile().symbol_memory
+	assert_true((reloaded_mem[gv_t1] as Array[int])[7] == 0, "Saved & reloaded profile keeps 0 for missed round")
+	assert_true((reloaded_mem[gv_t2] as Array[int])[7] == 1, "Saved & reloaded profile keeps 1 for solved round")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(persist_cfg_path))
+
 	g_view.resize(1920, 1200, 224, 10.1)
 	assert_true(g_view.card_metrics.card_width > 300, "GameView dynamically enlarges cards when resized to 10-inch tablet")
 

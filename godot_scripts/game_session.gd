@@ -13,7 +13,9 @@ class RoundData extends RefCounted:
 	var voice_type: String
 	var prompt_mode: String
 	var language: String = "FR"
+	var round_r: int = 1
 	var first_attempt_success: bool = true
+	var memory_recorded: bool = false
 	var is_solved: bool = false
 	var attempts: int = 0
 
@@ -23,7 +25,8 @@ class RoundData extends RefCounted:
 		p_displayed_symbols: Array[String],
 		p_voice_type: String,
 		p_prompt_mode: String,
-		p_language: String = "FR"
+		p_language: String = "FR",
+		p_round_r: int = 1
 	) -> void:
 		self.round_index = p_round_index
 		self.target_symbol = p_target_symbol
@@ -31,6 +34,7 @@ class RoundData extends RefCounted:
 		self.voice_type = p_voice_type
 		self.prompt_mode = p_prompt_mode
 		self.language = p_language
+		self.round_r = p_round_r
 
 
 var symbol_pool: Array[String] = []
@@ -38,6 +42,7 @@ var ask_letter_names: bool = true
 var ask_letter_sounds: bool = false
 var lang_french: bool = true
 var lang_english: bool = false
+var selector: WeightedSelector = null
 var current_round_num: int = 1
 var score: int = 0
 var round_results: Array[bool] = []
@@ -66,7 +71,8 @@ func _init(
 	p_ask_letter_names: bool,
 	p_ask_letter_sounds: bool,
 	p_lang_french: bool = true,
-	p_lang_english: bool = false
+	p_lang_english: bool = false,
+	p_selector: WeightedSelector = null
 ) -> void:
 	if not p_ask_letter_names and not p_ask_letter_sounds:
 		FailFast.fail("CRITICAL: At least one prompt mode (names or sounds) must be enabled.")
@@ -74,13 +80,27 @@ func _init(
 	if not p_lang_french and not p_lang_english:
 		FailFast.fail("CRITICAL: At least one language must be enabled.")
 		return
-	if p_symbol_pool.size() < 5:
+
+	var seen_symbols: Dictionary = {}
+	var deduped_pool: Array[String] = []
+	for s: String in p_symbol_pool:
+		if not FailFast.require_non_empty_str(s, "symbol_pool entry"):
+			return
+		if not seen_symbols.has(s):
+			seen_symbols[s] = true
+			deduped_pool.append(s)
+
+	if deduped_pool.size() < 5:
 		FailFast.fail(
-			"CRITICAL: symbol_pool must have at least 5 symbols, got %d." % p_symbol_pool.size()
+			"CRITICAL: symbol_pool must have at least 5 distinct symbols, got %d." % deduped_pool.size()
 		)
 		return
 
-	self.symbol_pool = p_symbol_pool.duplicate()
+	self.selector = p_selector if p_selector != null else WeightedSelector.new()
+	if not FailFast.require_not_null(self.selector.rng, "selector.rng"):
+		return
+
+	self.symbol_pool = deduped_pool
 	self.ask_letter_names = p_ask_letter_names
 	self.ask_letter_sounds = p_ask_letter_sounds
 	self.lang_french = p_lang_french
@@ -98,7 +118,7 @@ func _init_round(round_num: int, previous_target: String) -> RoundData:
 		available_langs.append("FR")
 	if self.lang_english:
 		available_langs.append("EN")
-	var chosen_lang: String = available_langs[randi() % available_langs.size()]
+	var chosen_lang: String = available_langs[self.selector.rng.randi_range(0, available_langs.size() - 1)]
 
 	if not FailFast.require_in_range_int(round_num, 1, TOTAL_ROUNDS, "round_num"):
 		return RoundData.new(1, "A", ["A", "B", "C"], "FEMALE", "NAME", chosen_lang)
@@ -115,7 +135,8 @@ func _init_round(round_num: int, previous_target: String) -> RoundData:
 		FailFast.fail("CRITICAL: No available targets after excluding previous target.")
 		return RoundData.new(round_num, "A", ["A", "B", "C"], "FEMALE", "NAME", chosen_lang)
 
-	var target: String = available_targets[randi() % available_targets.size()]
+	var round_r: int = self.selector.next_round_r()
+	var target: String = self.selector.select_target(available_targets, round_r)
 	var prompt_mode: String = "NAME"
 	var is_silent: bool = (target.to_upper() == "X") if chosen_lang == "EN" else SILENT_OR_AMBIGUOUS_LETTERS.has(target)
 	var is_num: bool = is_digit_symbol(target)
@@ -127,7 +148,7 @@ func _init_round(round_num: int, previous_target: String) -> RoundData:
 			prompt_mode = "PHONETIC"
 	elif self.ask_letter_sounds and self.ask_letter_names:
 		if not is_num and not is_silent:
-			prompt_mode = "NAME" if (randi() % 2 == 0) else "PHONETIC"
+			prompt_mode = "NAME" if (self.selector.rng.randi_range(0, 1) == 0) else "PHONETIC"
 		else:
 			prompt_mode = "NAME"
 	else:
@@ -159,23 +180,19 @@ func _init_round(round_num: int, previous_target: String) -> RoundData:
 
 	if by_upper.size() < count - 1:
 		FailFast.fail("CRITICAL: Not enough distractors in pool satisfying phonetic constraints.")
-		return RoundData.new(round_num, target, [target], "FEMALE", prompt_mode)
+		return RoundData.new(round_num, target, [target], "FEMALE", prompt_mode, chosen_lang, round_r)
 
-	var all_keys: Array[String] = []
-	for k_var: Variant in by_upper.keys():
-		all_keys.append(str(k_var))
-	all_keys.shuffle()
+	var distractor_candidates: Array[String] = []
+	for s: String in self.symbol_pool:
+		if by_upper.has(s.to_upper()):
+			distractor_candidates.append(s)
 
-	var symbols: Array[String] = []
-	for i: int in range(count - 1):
-		var key: String = all_keys[i]
-		var candidates: Array[String] = by_upper[key]
-		symbols.append(candidates[randi() % candidates.size()])
+	var symbols: Array[String] = self.selector.select_distractors(distractor_candidates, count - 1)
 	symbols.append(target)
-	symbols.shuffle()
+	WeightedSelector.shuffle_string_array(symbols, self.selector.rng)
 
-	var voice: String = "FEMALE" if (randi() % 2 == 0) else "MALE"
-	return RoundData.new(round_num, target, symbols, voice, prompt_mode, chosen_lang)
+	var voice: String = "FEMALE" if (self.selector.rng.randi_range(0, 1) == 0) else "MALE"
+	return RoundData.new(round_num, target, symbols, voice, prompt_mode, chosen_lang, round_r)
 
 
 func process_guess(symbol: String) -> bool:
@@ -189,6 +206,10 @@ func process_guess(symbol: String) -> bool:
 		return false
 
 	var is_correct: bool = (symbol == self.current_round.target_symbol)
+	if not self.current_round.memory_recorded:
+		self.selector.record_guess(self.current_round.target_symbol, is_correct)
+		self.current_round.memory_recorded = true
+
 	if is_correct:
 		self.current_round.is_solved = true
 		if self.current_round.attempts == 0 and self.current_round.first_attempt_success:

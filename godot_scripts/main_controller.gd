@@ -139,15 +139,25 @@ func _on_viewport_size_changed() -> void:
 	queue_redraw()
 
 
+func _persist_progress() -> void:
+	if self.config != null:
+		ConfigManager.save_config(self.config, ConfigManager.DEFAULT_USER_CONFIG_PATH)
+
+
 func _notification(what: int) -> void:
 	if what == NOTIFICATION_WM_GO_BACK_REQUEST:
 		_handle_back_or_escape()
+	elif what == NOTIFICATION_APPLICATION_PAUSED or what == NOTIFICATION_WM_CLOSE_REQUEST:
+		if self.current_state == "PLAY":
+			_persist_progress()
 
 
 func _handle_back_or_escape() -> void:
 	if self.current_state == "MENU":
 		get_tree().quit()
 		return
+	if self.current_state == "PLAY":
+		_persist_progress()
 	if self.score_view != null:
 		self.score_view.close()
 		self.score_view = null
@@ -230,12 +240,16 @@ func _dispatch_click(pos: Vector2i) -> void:
 
 func _transition_to(action: String) -> void:
 	if action == "QUIT":
+		if self.current_state == "PLAY":
+			_persist_progress()
 		if self.score_view != null:
 			self.score_view.close()
 		if self.am != null:
 			self.am.stop_all()
 		get_tree().quit()
 	elif action == "MENU":
+		if self.current_state == "PLAY":
+			_persist_progress()
 		if self.score_view != null:
 			self.score_view.close()
 			self.score_view = null
@@ -273,12 +287,15 @@ func _transition_to(action: String) -> void:
 		if self.am != null:
 			self.am.set_available_languages(session_langs)
 
+		var active_prof: ConfigManager.UserProfile = self.config.get_active_profile()
+		var selector: WeightedSelector = WeightedSelector.new(active_prof.symbol_memory)
 		var session: GameSession = GameSession.new(
 			self.config.selected_symbols,
 			self.config.ask_letter_names,
 			self.config.ask_letter_sounds,
 			self.config.lang_french,
-			self.config.lang_english
+			self.config.lang_english,
+			selector
 		)
 		self.game_view = GameView.new(
 			self.screen_w,
@@ -290,6 +307,7 @@ func _transition_to(action: String) -> void:
 		)
 		self.current_state = "PLAY"
 	elif action == "SCORE" and self.game_view != null:
+		_persist_progress()
 		if self.score_view != null:
 			self.score_view.close()
 		self.score_view = ScoreView.new(
