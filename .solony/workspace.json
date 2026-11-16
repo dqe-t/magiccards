@@ -1,0 +1,21 @@
+{
+  "schemaVersion": "0.2.0",
+  "workspaceId": "laroulettemagique",
+  "name": "LaRouletteMagique",
+  "enabled": true,
+  "description": "",
+  "roadmap": [
+    {
+      "id": "R1",
+      "title": "Profile selector dropdown on menu screen with keyboard navigation (#1)",
+      "status": "PLANNED",
+      "horizon": "NOW"
+    },
+    {
+      "id": "R2",
+      "title": "Weighted selection mechanism for new and unlearned numbers/letters (#2)",
+      "status": "PLANNED",
+      "horizon": "NOW"
+    }
+  ]
+}
