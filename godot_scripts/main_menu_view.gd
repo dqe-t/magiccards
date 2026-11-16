@@ -9,16 +9,21 @@ var override_diag_inches: float
 var btn_play: UIWidgets.UIIconButton = null
 var btn_config: UIWidgets.UIIconButton = null
 var btn_quit: UIWidgets.UIIconButton = null
+var profile_dropdown: UIWidgets.UIDropdown = null
 var metrics: ResponsiveLayout.MenuMetrics = null
 var anim_time: float = 0.0
 var custom_title: String = ""
+var config: ConfigManager.GameConfigData = null
+var config_save_path: String = ""
 
 
 func _init(
 	p_screen_w: int,
 	p_screen_h: int,
 	p_system_dpi: int,
-	p_override_diag_inches: float
+	p_override_diag_inches: float,
+	p_config: ConfigManager.GameConfigData = null,
+	p_config_save_path: String = ""
 ) -> void:
 	if not FailFast.require_positive_int(p_screen_w, "p_screen_w"):
 		return
@@ -26,6 +31,18 @@ func _init(
 		return
 	if not FailFast.require_positive_int(p_system_dpi, "p_system_dpi"):
 		return
+	if p_config == null:
+		if not p_config_save_path.is_empty():
+			FailFast.fail("CRITICAL: p_config must not be null when p_config_save_path is provided.")
+			return
+		self.config = ConfigManager.create_default_config()
+		self.config_save_path = ""
+	else:
+		self.config = p_config
+		if not p_config_save_path.is_empty():
+			if not FailFast.require_non_empty_str(p_config_save_path, "p_config_save_path"):
+				return
+			self.config_save_path = p_config_save_path
 
 	self.screen_w = p_screen_w
 	self.screen_h = p_screen_h
@@ -96,6 +113,77 @@ func _rebuild_layout() -> void:
 		3
 	)
 
+	var was_open: bool = self.profile_dropdown.is_open if self.profile_dropdown != null else false
+	var names: Array[String] = _get_profile_names()
+	var active_idx: int = clampi(self.config.active_profile_index, 0, maxi(0, names.size() - 1)) if self.config != null else 0
+	self.profile_dropdown = UIWidgets.UIDropdown.new(
+		self.metrics.profile_dropdown_rect,
+		names,
+		active_idx,
+		self.screen_h
+	)
+	self.profile_dropdown.is_open = was_open
+
+
+func _get_profile_names() -> Array[String]:
+	var names: Array[String] = []
+	if self.config == null:
+		return names
+	for p: ConfigManager.UserProfile in self.config.profiles:
+		names.append(p.name)
+	return names
+
+
+func bind_config(p_config: ConfigManager.GameConfigData, p_config_save_path: String) -> bool:
+	if not FailFast.require_not_null(p_config, "p_config"):
+		return false
+	if not FailFast.require_non_empty_str(p_config_save_path, "p_config_save_path"):
+		return false
+	self.config = p_config
+	self.config_save_path = p_config_save_path
+	sync_from_config()
+	return true
+
+
+func sync_from_config() -> void:
+	if not FailFast.require_not_null(self.config, "config"):
+		return
+	if self.profile_dropdown != null:
+		var names: Array[String] = _get_profile_names()
+		var idx: int = clampi(self.config.active_profile_index, 0, maxi(0, names.size() - 1))
+		self.profile_dropdown.set_items(names, idx)
+		self.profile_dropdown.close()
+	set_custom_title(MainMenuView.get_title_for_profile_or_system(self.config.get_active_profile()))
+
+
+func select_profile(idx: int) -> bool:
+	if not FailFast.require_not_null(self.config, "config"):
+		return false
+	if not self.config.set_active_profile_index(idx):
+		return false
+	if self.profile_dropdown != null:
+		self.profile_dropdown.set_selected_index(idx)
+	if not self.config_save_path.is_empty():
+		if not ConfigManager.save_config(self.config, self.config_save_path):
+			return false
+	set_custom_title(MainMenuView.get_title_for_profile_or_system(self.config.get_active_profile()))
+	return true
+
+
+func handle_key(keycode: int) -> bool:
+	if self.profile_dropdown == null:
+		return false
+	if keycode == KEY_DOWN:
+		var next_idx: int = self.profile_dropdown.step_selection(1)
+		return select_profile(next_idx)
+	if keycode == KEY_UP:
+		var prev_idx: int = self.profile_dropdown.step_selection(-1)
+		return select_profile(prev_idx)
+	if self.profile_dropdown.is_open and (keycode == KEY_ESCAPE or keycode == KEY_ENTER or keycode == KEY_KP_ENTER or keycode == KEY_SPACE):
+		self.profile_dropdown.close()
+		return true
+	return false
+
 
 func update(dt: float) -> void:
 	if not FailFast.require_non_negative_float(dt, "dt"):
@@ -104,6 +192,15 @@ func update(dt: float) -> void:
 
 
 func handle_click(pos: Vector2i) -> String:
+	if self.profile_dropdown != null:
+		var dd_res: Dictionary = self.profile_dropdown.handle_click(pos)
+		var dd_action: String = str(dd_res.get("action", "NONE"))
+		if dd_action == "SELECT":
+			select_profile(int(dd_res.get("index", 0)))
+			return ""
+		if dd_action == "TOGGLE" or dd_action == "DISMISS":
+			return ""
+
 	if self.btn_play != null and self.btn_play.is_clicked(pos):
 		return "PLAY"
 	if self.btn_config != null and self.btn_config.is_clicked(pos):
@@ -185,6 +282,18 @@ func render(
 		canvas.draw_string(title_font, Vector2(cursor_x, baseline_y), ch, HORIZONTAL_ALIGNMENT_LEFT, -1, fsize, col)
 		cursor_x += ch_w
 
-	self.btn_play.render(canvas, mouse_pos, is_mouse_down, 1.0)
-	self.btn_config.render(canvas, mouse_pos, is_mouse_down, 1.0)
-	self.btn_quit.render(canvas, mouse_pos, is_mouse_down, 1.0)
+	var dd_open: bool = self.profile_dropdown != null and self.profile_dropdown.is_open
+	var btn_mouse: Vector2i = Vector2i(-1000, -1000) if dd_open else mouse_pos
+	var btn_down: bool = false if dd_open else is_mouse_down
+	self.btn_play.render(canvas, btn_mouse, btn_down, 1.0)
+	self.btn_config.render(canvas, btn_mouse, btn_down, 1.0)
+	self.btn_quit.render(canvas, btn_mouse, btn_down, 1.0)
+
+	if self.profile_dropdown != null:
+		self.profile_dropdown.render(
+			canvas,
+			fm.get_ui_font(true),
+			self.metrics.profile_dropdown_font_size,
+			mouse_pos,
+			is_mouse_down
+		)
