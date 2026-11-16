@@ -29,6 +29,22 @@ const BUILTIN_SVGS: Dictionary = {
 		+ '<circle cx="12" cy="12" r="3"/>'
 		+ '</svg>'
 	),
+	"CHEVRON_DOWN": (
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">'
+		+ '<path d="M6 9L12 15L18 9" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
+		+ '</svg>'
+	),
+	"CHEVRON_UP": (
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128">'
+		+ '<path d="M18 15L12 9L6 15" fill="none" stroke="#ffffff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>'
+		+ '</svg>'
+	),
+	"USER": (
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">'
+		+ '<circle cx="12" cy="8" r="4"/>'
+		+ '<path d="M20 21a8 8 0 0 0-16 0"/>'
+		+ '</svg>'
+	),
 }
 
 static var _icon_cache: Dictionary = {}
@@ -388,4 +404,255 @@ class UISegmentedToggle extends RefCounted:
 		else:
 			var tx: float = float(h_rect.position.x) + (float(h_rect.size.x) - str_sz.x) * 0.5
 			canvas.draw_string(font, Vector2(tx, baseline_y), text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, text_col)
+
+
+class UIDropdown extends RefCounted:
+	var rect: Rect2i
+	var items: Array[String] = []
+	var selected_index: int = 0
+	var is_open: bool = false
+	var viewport_h: int = 1080
+
+	func _init(
+		p_rect: Rect2i,
+		p_items: Array[String],
+		p_selected_index: int,
+		p_viewport_h: int
+	) -> void:
+		if p_rect.size.x <= 0 or p_rect.size.y <= 0:
+			FailFast.fail("CRITICAL: UIDropdown rect dimensions must be positive.")
+			return
+		if not FailFast.require_positive_int(p_viewport_h, "p_viewport_h"):
+			return
+		if not _apply_items(p_items, p_selected_index):
+			return
+		self.rect = p_rect
+		self.viewport_h = p_viewport_h
+
+	func _apply_items(p_items: Array[String], p_selected_index: int) -> bool:
+		if p_items.is_empty():
+			FailFast.fail("CRITICAL: UIDropdown items must not be empty.")
+			return false
+		var cleaned: Array[String] = []
+		for raw_item: String in p_items:
+			if not FailFast.require_non_empty_str(raw_item, "dropdown_item"):
+				return false
+			cleaned.append(raw_item)
+		if not FailFast.require_in_range_int(p_selected_index, 0, cleaned.size() - 1, "selected_index"):
+			return false
+		self.items = cleaned
+		self.selected_index = p_selected_index
+		return true
+
+	func set_items(p_items: Array[String], p_selected_index: int) -> bool:
+		return _apply_items(p_items, p_selected_index)
+
+	func set_selected_index(idx: int) -> bool:
+		if self.items.is_empty():
+			FailFast.fail("CRITICAL: UIDropdown items must not be empty.")
+			return false
+		if not FailFast.require_in_range_int(idx, 0, self.items.size() - 1, "idx"):
+			return false
+		self.selected_index = idx
+		return true
+
+	func step_selection(delta_step: int) -> int:
+		if not FailFast.require_true(delta_step != 0, "CRITICAL: delta_step must be non-zero."):
+			return self.selected_index
+		if self.items.is_empty():
+			FailFast.fail("CRITICAL: UIDropdown items must not be empty.")
+			return -1
+		self.selected_index = posmod(self.selected_index + delta_step, self.items.size())
+		return self.selected_index
+
+	func get_selected_text() -> String:
+		if self.selected_index >= 0 and self.selected_index < self.items.size():
+			return self.items[self.selected_index]
+		return ""
+
+	func close() -> void:
+		self.is_open = false
+
+	func get_item_height() -> int:
+		var count: int = maxi(1, self.items.size())
+		var popup_top: int = self.rect.end.y + 6
+		var avail_h: int = maxi(24 * count, self.viewport_h - popup_top - 10)
+		var target_h: int = maxi(28, int(round(float(self.rect.size.y) * 0.90)))
+		return maxi(24, mini(target_h, avail_h / count))
+
+	func get_popup_rect() -> Rect2i:
+		if not self.is_open or self.items.is_empty():
+			return Rect2i()
+		return Rect2i(
+			self.rect.position.x,
+			self.rect.end.y + 6,
+			self.rect.size.x,
+			get_item_height() * self.items.size()
+		)
+
+	func get_item_rect(idx: int) -> Rect2i:
+		if not FailFast.require_in_range_int(idx, 0, self.items.size() - 1, "idx"):
+			return Rect2i()
+		var item_h: int = get_item_height()
+		return Rect2i(
+			self.rect.position.x,
+			self.rect.end.y + 6 + idx * item_h,
+			self.rect.size.x,
+			item_h
+		)
+
+	func handle_click(pos: Vector2i) -> Dictionary:
+		if self.rect.has_point(pos):
+			self.is_open = not self.is_open
+			return {"action": "TOGGLE", "is_open": self.is_open, "index": self.selected_index}
+
+		if self.is_open:
+			if get_popup_rect().has_point(pos):
+				for i: int in range(self.items.size()):
+					if get_item_rect(i).has_point(pos):
+						self.selected_index = i
+						self.is_open = false
+						return {"action": "SELECT", "index": i}
+			self.is_open = false
+			return {"action": "DISMISS", "index": self.selected_index}
+
+		return {"action": "NONE"}
+
+	func _truncate_label(font: Font, text: String, font_size: int, max_width: float) -> String:
+		if font.get_string_size(text, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= max_width:
+			return text
+		var end_len: int = text.length() - 1
+		while end_len > 1:
+			var candidate: String = text.substr(0, end_len) + "…"
+			if font.get_string_size(candidate, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size).x <= max_width:
+				return candidate
+			end_len -= 1
+		return text.substr(0, 1) + "…"
+
+	func render(
+		canvas: CanvasItem,
+		font: Font,
+		font_size: int,
+		mouse_pos: Vector2i,
+		is_mouse_down: bool
+	) -> void:
+		if not FailFast.require_not_null(canvas, "canvas"):
+			return
+		if not FailFast.require_not_null(font, "font"):
+			return
+		if not FailFast.require_positive_int(font_size, "font_size"):
+			return
+		if self.rect.size.x <= 0 or self.rect.size.y <= 0 or self.items.is_empty():
+			FailFast.fail("CRITICAL: UIDropdown must have valid rect and non-empty items before render.")
+			return
+
+		var hover: bool = self.rect.has_point(mouse_pos)
+		var pressed: bool = hover and is_mouse_down
+		var radius: int = maxi(8, mini(16, self.rect.size.y / 3))
+		var bg: Color = Color8(240, 240, 245) if (hover or self.is_open) else Color.WHITE
+		var ink: Color = Color8(20, 20, 25)
+		var border_w: int = 3 if self.rect.size.y >= 56 else 2
+		var draw_r: Rect2 = UIWidgets.compute_button_rect(self.rect, 1.0, pressed)
+		UIWidgets.draw_rounded_box(canvas, draw_r, radius, bg, ink, border_w, 2.0 if pressed else 3.0)
+
+		var icon_sz: int = clampi(int(round(float(self.rect.size.y) * 0.42)), 14, 30)
+		var pad_x: int = clampi(int(round(float(self.rect.size.y) * 0.24)), 10, 20)
+		var user_tex: Texture2D = UIWidgets.get_icon_texture("USER", icon_sz)
+		if user_tex != null:
+			var uy: float = draw_r.position.y + (draw_r.size.y - float(icon_sz)) * 0.5
+			canvas.draw_texture_rect(
+				user_tex,
+				Rect2(draw_r.position.x + float(pad_x), uy, float(icon_sz), float(icon_sz)),
+				false,
+				ink
+			)
+
+		var chev_name: String = "CHEVRON_UP" if self.is_open else "CHEVRON_DOWN"
+		var chev_tex: Texture2D = UIWidgets.get_icon_texture(chev_name, icon_sz)
+		if chev_tex != null:
+			var cy: float = draw_r.position.y + (draw_r.size.y - float(icon_sz)) * 0.5
+			canvas.draw_texture_rect(
+				chev_tex,
+				Rect2(draw_r.end.x - float(pad_x) - float(icon_sz), cy, float(icon_sz), float(icon_sz)),
+				false,
+				ink
+			)
+
+		var max_text_w: float = maxf(24.0, float(self.rect.size.x) - float((icon_sz + pad_x) * 2 + 12))
+		var label: String = _truncate_label(font, get_selected_text(), font_size, max_text_w)
+		var str_sz: Vector2 = font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size)
+		var baseline_y: float = draw_r.position.y + draw_r.size.y * 0.5 + font.get_ascent(font_size) * 0.35
+		var tx: float = draw_r.position.x + (draw_r.size.x - str_sz.x) * 0.5
+		canvas.draw_string(font, Vector2(tx, baseline_y), label, HORIZONTAL_ALIGNMENT_LEFT, -1, font_size, ink)
+
+		if self.is_open:
+			_render_popup(canvas, font, font_size, mouse_pos, radius)
+
+	func _render_popup(
+		canvas: CanvasItem,
+		font: Font,
+		font_size: int,
+		mouse_pos: Vector2i,
+		radius: int
+	) -> void:
+		var popup_r: Rect2i = get_popup_rect()
+		var ink: Color = Color8(20, 20, 25)
+		UIWidgets.draw_rounded_box(canvas, Rect2(popup_r), radius, Color.WHITE, ink, 2, 5.0)
+
+		var item_fsize: int = clampi(int(round(float(font_size) * 0.90)), 14, font_size)
+		var ascent: float = font.get_ascent(item_fsize)
+		for i: int in range(self.items.size()):
+			var item_r: Rect2i = get_item_rect(i)
+			var is_active: bool = (i == self.selected_index)
+			var item_hover: bool = item_r.has_point(mouse_pos)
+			if is_active or item_hover:
+				var row_box: StyleBoxFlat = StyleBoxFlat.new()
+				row_box.bg_color = ink if is_active else Color8(240, 240, 245)
+				var row_rad: int = maxi(4, radius - 2)
+				if i == 0:
+					row_box.corner_radius_top_left = row_rad
+					row_box.corner_radius_top_right = row_rad
+				if i == self.items.size() - 1:
+					row_box.corner_radius_bottom_left = row_rad
+					row_box.corner_radius_bottom_right = row_rad
+				row_box.anti_aliasing = true
+				var inset_top: float = 2.0 if i == 0 else 0.0
+				var inset_bot: float = 2.0 if i == self.items.size() - 1 else 0.0
+				var fill_r: Rect2 = Rect2(
+					float(item_r.position.x) + 2.0,
+					float(item_r.position.y) + inset_top,
+					float(item_r.size.x) - 4.0,
+					float(item_r.size.y) - inset_top - inset_bot
+				)
+				canvas.draw_style_box(row_box, fill_r)
+
+			if i > 0 and not is_active and (i - 1) != self.selected_index:
+				var div_y: float = float(item_r.position.y)
+				canvas.draw_line(
+					Vector2(float(item_r.position.x) + 12.0, div_y),
+					Vector2(float(item_r.end.x) - 12.0, div_y),
+					Color8(230, 230, 236),
+					1.0
+				)
+
+			var check_sz: int = clampi(int(round(float(item_r.size.y) * 0.40)), 14, 24)
+			var pad_x: int = clampi(int(round(float(item_r.size.y) * 0.24)), 10, 20)
+			var max_item_w: float = maxf(24.0, float(item_r.size.x) - 2.0 * float(check_sz + pad_x + 6))
+			var item_label: String = _truncate_label(font, self.items[i], item_fsize, max_item_w)
+			var str_sz: Vector2 = font.get_string_size(item_label, HORIZONTAL_ALIGNMENT_LEFT, -1, item_fsize)
+			var text_col: Color = Color.WHITE if is_active else ink
+			var baseline_y: float = float(item_r.position.y) + float(item_r.size.y) * 0.5 + ascent * 0.35
+			var tx: float = float(item_r.position.x) + (float(item_r.size.x) - str_sz.x) * 0.5
+			canvas.draw_string(font, Vector2(tx, baseline_y), item_label, HORIZONTAL_ALIGNMENT_LEFT, -1, item_fsize, text_col)
+
+			if is_active:
+				var check_tex: Texture2D = UIWidgets.get_icon_texture("CHECK", check_sz)
+				if check_tex != null:
+					var cy: float = float(item_r.position.y) + (float(item_r.size.y) - float(check_sz)) * 0.5
+					canvas.draw_texture_rect(
+						check_tex,
+						Rect2(float(item_r.end.x) - float(pad_x) - float(check_sz), cy, float(check_sz), float(check_sz)),
+						false,
+						Color.WHITE
+					)
 

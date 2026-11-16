@@ -118,6 +118,20 @@ func _test_responsive_layout() -> void:
 	# Happy path 5: Samsung S23 (2340x1080, 480 DPI) menu title top clearance & score screen non-overlapping bounds
 	var menu_s23: ResponsiveLayout.MenuMetrics = ResponsiveLayout.compute_menu_metrics(2340, 1080, 480, 0.0)
 	assert_true(
+		menu_s23.profile_dropdown_rect.size.x >= 200 and menu_s23.profile_dropdown_rect.size.y >= 40,
+		"Samsung S23 profile dropdown has touch-friendly dimensions"
+	)
+	assert_true(menu_s23.profile_dropdown_font_size >= 16, "Samsung S23 profile dropdown font size is readable")
+	assert_true(menu_s23.profile_dropdown_rect.position.y >= 10, "Samsung S23 profile dropdown has top clearance")
+	assert_true(
+		abs(menu_s23.profile_dropdown_rect.get_center().x - 2340 / 2) <= 1,
+		"Samsung S23 profile dropdown is centered horizontally"
+	)
+	assert_true(
+		menu_s23.profile_dropdown_rect.end.y < menu_s23.title_center.y - menu_s23.title_font_size / 2,
+		"Samsung S23 profile dropdown sits strictly above title"
+	)
+	assert_true(
 		menu_s23.title_center.y - menu_s23.title_font_size / 2 >= 120,
 		"Samsung S23 menu title has generous top margin (>= 120px from top border)"
 	)
@@ -125,6 +139,30 @@ func _test_responsive_layout() -> void:
 		menu_s23.play_rect.position.y >= menu_s23.title_center.y + menu_s23.title_font_size / 2 + 28,
 		"Samsung S23 menu play button sits cleanly below title"
 	)
+
+	var menu_27: ResponsiveLayout.MenuMetrics = ResponsiveLayout.compute_menu_metrics(1920, 1080, 96, 27.0)
+	assert_true(menu_27.profile_dropdown_rect.position.y >= 10, "27-inch desktop profile dropdown has top clearance")
+	assert_true(
+		abs(menu_27.profile_dropdown_rect.get_center().x - 1920 / 2) <= 1,
+		"27-inch desktop profile dropdown is centered horizontally"
+	)
+	assert_true(
+		menu_27.profile_dropdown_rect.end.y < menu_27.title_center.y - menu_27.title_font_size / 2,
+		"27-inch desktop profile dropdown sits strictly above title"
+	)
+	assert_true(menu_27.profile_dropdown_font_size >= 16, "27-inch desktop profile dropdown font size is readable")
+
+	var menu_phone: ResponsiveLayout.MenuMetrics = ResponsiveLayout.compute_menu_metrics(800, 400, 96, 6.0)
+	assert_true(menu_phone.profile_dropdown_rect.position.y >= 10, "Compact phone profile dropdown has top clearance")
+	assert_true(
+		abs(menu_phone.profile_dropdown_rect.get_center().x - 800 / 2) <= 1,
+		"Compact phone profile dropdown is centered horizontally"
+	)
+	assert_true(
+		menu_phone.profile_dropdown_rect.end.y < menu_phone.title_center.y - menu_phone.title_font_size / 2,
+		"Compact phone profile dropdown sits strictly above title"
+	)
+	assert_true(menu_phone.profile_dropdown_font_size >= 16, "Compact phone profile dropdown font size is readable")
 
 	var score_s23: ResponsiveLayout.ScoreMetrics = ResponsiveLayout.compute_score_metrics(2340, 1080, 480, 0.0)
 	assert_true(
@@ -145,6 +183,14 @@ func _test_responsive_layout() -> void:
 	FailFast.clear_last_error()
 	ResponsiveLayout.compute_menu_metrics(2340, 0, 480, 0.0)
 	assert_true(FailFast.has_error(), "compute_menu_metrics rejects viewport_h=0")
+
+	FailFast.clear_last_error()
+	ResponsiveLayout.compute_menu_metrics(0, 1080, 96, 27.0)
+	assert_true(FailFast.has_error(), "compute_menu_metrics rejects viewport_w=0")
+
+	FailFast.clear_last_error()
+	ResponsiveLayout.compute_menu_metrics(1920, 1080, 0, 27.0)
+	assert_true(FailFast.has_error(), "compute_menu_metrics rejects system_dpi=0")
 
 	FailFast.clear_last_error()
 	ResponsiveLayout.compute_score_metrics(2340, 1080, 0, 0.0)

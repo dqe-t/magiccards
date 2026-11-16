@@ -29,6 +29,7 @@ func run_all(host_control: Control) -> void:
 	_test_ui_widgets()
 	_test_card_node()
 	_test_profile_ui(host_control)
+	_test_menu_profile_dropdown_and_keyboard(host_control)
 	_test_config_scrolling(host_control)
 	_test_views(host_control)
 	_test_dynamic_bilingual_titles_and_localization(host_control)
@@ -540,4 +541,199 @@ func _test_dynamic_bilingual_titles_and_localization(host_control: Control) -> v
 
 	ConfigManager.clear_test_locale_override()
 	if FileAccess.file_exists(test_cfg_path):
-		DirAccess.remove_absolute(test_cfg_path)
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(test_cfg_path))
+
+
+func _test_menu_profile_dropdown_and_keyboard(host_control: Control) -> void:
+	# Unit A: UIWidgets.UIDropdown
+	FailFast.clear_last_error()
+	assert_true(UIWidgets.get_icon_texture("CHEVRON_DOWN", 32) != null, "CHEVRON_DOWN icon loads")
+	assert_true(UIWidgets.get_icon_texture("CHEVRON_UP", 32) != null, "CHEVRON_UP icon loads")
+	assert_true(UIWidgets.get_icon_texture("USER", 32) != null, "USER icon loads")
+
+	var dd_items: Array[String] = ["Léo", "Emma", "Lucas", "Chloé", "Hugo", "Léa"]
+	var dd: UIWidgets.UIDropdown = UIWidgets.UIDropdown.new(Rect2i(800, 28, 320, 62), dd_items, 0, 1080)
+	assert_eq_str(dd.get_selected_text(), "Léo", "UIDropdown initializes selected text")
+	assert_false(dd.is_open, "UIDropdown starts closed")
+
+	var toggle_res: Dictionary = dd.handle_click(dd.rect.get_center())
+	assert_eq_str(str(toggle_res.get("action")), "TOGGLE", "Clicking trigger toggles dropdown")
+	assert_true(dd.is_open, "UIDropdown is open after trigger click")
+	var popup_r: Rect2i = dd.get_popup_rect()
+	assert_true(popup_r.end.y <= 1080, "UIDropdown popup fits within viewport height")
+
+	var item4_res: Dictionary = dd.handle_click(dd.get_item_rect(4).get_center())
+	assert_eq_str(str(item4_res.get("action")), "SELECT", "Clicking item 4 selects it")
+	assert_eq_str(str(dd.selected_index), "4", "UIDropdown selected_index updated to 4")
+	assert_false(dd.is_open, "UIDropdown closes on item selection")
+
+	dd.handle_click(dd.rect.get_center())
+	var dismiss_res: Dictionary = dd.handle_click(Vector2i(10, 10))
+	assert_eq_str(str(dismiss_res.get("action")), "DISMISS", "Clicking outside dismisses open dropdown")
+	assert_false(dd.is_open, "UIDropdown closed after dismiss")
+
+	assert_eq_str(str(dd.step_selection(1)), "5", "step_selection(1) advances 4 -> 5")
+	assert_eq_str(str(dd.step_selection(1)), "0", "step_selection(1) wraps 5 -> 0")
+	assert_eq_str(str(dd.step_selection(-1)), "5", "step_selection(-1) wraps 0 -> 5")
+	assert_false(FailFast.has_error(), "UIDropdown happy path produced no errors")
+
+	# Unit A Failure Paths
+	FailFast.clear_last_error()
+	UIWidgets.UIDropdown.new(Rect2i(0, 0, 0, 50), dd_items, 0, 1080)
+	assert_true(FailFast.has_error(), "UIDropdown rejects zero-width rect")
+
+	FailFast.clear_last_error()
+	var empty_items: Array[String] = []
+	UIWidgets.UIDropdown.new(Rect2i(0, 0, 200, 50), empty_items, 0, 1080)
+	assert_true(FailFast.has_error(), "UIDropdown rejects empty items")
+
+	FailFast.clear_last_error()
+	var blank_items: Array[String] = ["Léo", "   "]
+	UIWidgets.UIDropdown.new(Rect2i(0, 0, 200, 50), blank_items, 0, 1080)
+	assert_true(FailFast.has_error(), "UIDropdown rejects whitespace item label")
+
+	FailFast.clear_last_error()
+	UIWidgets.UIDropdown.new(Rect2i(0, 0, 200, 50), dd_items, 99, 1080)
+	assert_true(FailFast.has_error(), "UIDropdown rejects out-of-range selected_index")
+
+	FailFast.clear_last_error()
+	dd.step_selection(0)
+	assert_true(FailFast.has_error(), "UIDropdown rejects step_selection(0)")
+
+	FailFast.clear_last_error()
+	var fm: FontManager = FontManager.new([])
+	dd.render(null, fm.get_ui_font(true), 24, Vector2i.ZERO, false)
+	assert_true(FailFast.has_error(), "UIDropdown.render rejects null canvas")
+
+	# Unit B: MainMenuView Profile Dropdown & Keyboard Navigation
+	FailFast.clear_last_error()
+	var menu_cfg_path: String = "user://test_menu_profile_selector.json"
+	var cfg: ConfigManager.GameConfigData = ConfigManager.create_default_config()
+	var menu: MainMenuView = MainMenuView.new(1920, 1080, 96, 27.0, cfg, menu_cfg_path)
+	assert_true(menu.profile_dropdown != null, "MainMenuView initializes profile_dropdown")
+	assert_true(
+		menu.profile_dropdown.rect.end.y < menu.metrics.title_center.y - menu.metrics.title_font_size / 2,
+		"Menu profile dropdown renders above menu title"
+	)
+
+	assert_eq_str(menu.handle_click(menu.profile_dropdown.rect.get_center()), "", "Opening menu dropdown returns empty action")
+	assert_true(menu.profile_dropdown.is_open, "Menu dropdown is open")
+	assert_eq_str(menu.handle_click(menu.btn_play.rect.get_center()), "", "Clicking Play while dropdown open dismisses without launching")
+	assert_false(menu.profile_dropdown.is_open, "Menu dropdown dismissed on outside click")
+
+	menu.handle_click(menu.profile_dropdown.rect.get_center())
+	menu.handle_click(menu.profile_dropdown.get_item_rect(2).get_center())
+	assert_eq_str(str(cfg.active_profile_index), "2", "Clicking item 2 selects profile 2")
+	var reloaded: ConfigManager.GameConfigData = ConfigManager.load_config(menu_cfg_path)
+	assert_eq_str(str(reloaded.active_profile_index), "2", "Dropdown selection persists to config file")
+
+	assert_true(menu.handle_key(KEY_DOWN), "KEY_DOWN handled on menu")
+	assert_eq_str(str(cfg.active_profile_index), "3", "KEY_DOWN advances profile 2 -> 3")
+	assert_true(menu.handle_key(KEY_DOWN), "KEY_DOWN 3 -> 4")
+	assert_true(menu.handle_key(KEY_DOWN), "KEY_DOWN 4 -> 5")
+	assert_true(menu.handle_key(KEY_DOWN), "KEY_DOWN wraps 5 -> 0")
+	assert_eq_str(str(cfg.active_profile_index), "0", "KEY_DOWN wrapped back to profile 0")
+	assert_true(menu.handle_key(KEY_UP), "KEY_UP wraps 0 -> 5")
+	assert_eq_str(str(cfg.active_profile_index), "5", "KEY_UP wrapped to profile 5")
+	assert_true(menu.handle_key(KEY_UP), "KEY_UP steps 5 -> 4")
+	assert_eq_str(str(cfg.active_profile_index), "4", "KEY_UP stepped to profile 4")
+
+	var reloaded_keys: ConfigManager.GameConfigData = ConfigManager.load_config(menu_cfg_path)
+	assert_eq_str(str(reloaded_keys.active_profile_index), "4", "Keyboard profile switch persists to disk")
+
+	assert_false(menu.handle_key(KEY_ESCAPE), "KEY_ESCAPE returns false when dropdown is closed")
+	menu.handle_click(menu.profile_dropdown.rect.get_center())
+	assert_true(menu.handle_key(KEY_ESCAPE), "KEY_ESCAPE closes open dropdown and returns true")
+	assert_false(menu.profile_dropdown.is_open, "Dropdown closed after KEY_ESCAPE")
+
+	cfg.rename_profile(4, "Maya")
+	menu.sync_from_config()
+	assert_eq_str(menu.profile_dropdown.get_selected_text(), "Maya", "sync_from_config updates renamed profile label")
+
+	# Unit B Failure Paths
+	FailFast.clear_last_error()
+	MainMenuView.new(1920, 1080, 96, 27.0, null, "user://bad.json")
+	assert_true(FailFast.has_error(), "MainMenuView rejects null config with save path")
+
+	FailFast.clear_last_error()
+	MainMenuView.new(1920, 1080, 96, 27.0, cfg, "   ")
+	assert_true(FailFast.has_error(), "MainMenuView rejects whitespace save path")
+
+	FailFast.clear_last_error()
+	assert_false(menu.select_profile(-1), "select_profile(-1) returns false")
+	assert_true(FailFast.has_error(), "select_profile(-1) triggers FailFast")
+
+	FailFast.clear_last_error()
+	assert_false(menu.select_profile(99), "select_profile(99) returns false")
+	assert_true(FailFast.has_error(), "select_profile(99) triggers FailFast")
+
+	FailFast.clear_last_error()
+	assert_false(menu.bind_config(null, menu_cfg_path), "bind_config rejects null config")
+	assert_true(FailFast.has_error(), "bind_config triggers FailFast on null config")
+
+	if FileAccess.file_exists(menu_cfg_path):
+		DirAccess.remove_absolute(ProjectSettings.globalize_path(menu_cfg_path))
+
+	# Unit C: MainController Keyboard Dispatch Integration
+	if host_control != null:
+		FailFast.clear_last_error()
+		var ctrl_cfg_path: String = "user://test_ctrl_menu_keys.json"
+		if FileAccess.file_exists(ctrl_cfg_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(ctrl_cfg_path))
+		var ctrl: MainController = MainController.new()
+		ctrl.config_path = ctrl_cfg_path
+		host_control.add_child(ctrl)
+		if ctrl.config == null:
+			ctrl._ready()
+
+		var ev_down: InputEventKey = InputEventKey.new()
+		ev_down.keycode = KEY_DOWN
+		ev_down.pressed = true
+		ev_down.echo = false
+		ctrl._input(ev_down)
+		assert_eq_str(str(ctrl.config.active_profile_index), "1", "MainController KEY_DOWN switches 0 -> 1")
+
+		var ev_up: InputEventKey = InputEventKey.new()
+		ev_up.keycode = KEY_UP
+		ev_up.pressed = true
+		ev_up.echo = false
+		ctrl._input(ev_up)
+		assert_eq_str(str(ctrl.config.active_profile_index), "0", "MainController KEY_UP switches 1 -> 0")
+		ctrl._input(ev_up)
+		assert_eq_str(str(ctrl.config.active_profile_index), "5", "MainController KEY_UP wraps 0 -> 5")
+
+		# Failure / boundary paths: release, echo, non-MENU states, ESC behavior
+		var ev_release: InputEventKey = InputEventKey.new()
+		ev_release.keycode = KEY_DOWN
+		ev_release.pressed = false
+		ctrl._input(ev_release)
+		assert_eq_str(str(ctrl.config.active_profile_index), "5", "Key release does not change profile")
+
+		var ev_echo: InputEventKey = InputEventKey.new()
+		ev_echo.keycode = KEY_DOWN
+		ev_echo.pressed = true
+		ev_echo.echo = true
+		ctrl._input(ev_echo)
+		assert_eq_str(str(ctrl.config.active_profile_index), "5", "Key echo repeat does not change profile")
+
+		ctrl.menu_view.profile_dropdown.is_open = true
+		var ev_esc: InputEventKey = InputEventKey.new()
+		ev_esc.keycode = KEY_ESCAPE
+		ev_esc.pressed = true
+		ctrl._input(ev_esc)
+		assert_false(ctrl.menu_view.profile_dropdown.is_open, "KEY_ESCAPE closes open menu dropdown")
+
+		ctrl.current_state = "CONFIG"
+		ctrl._input(ev_down)
+		assert_eq_str(str(ctrl.config.active_profile_index), "5", "KEY_DOWN ignored when in CONFIG state")
+		ctrl.config.rename_profile(5, "Zoe")
+		ctrl._input(ev_esc)
+		assert_eq_str(ctrl.current_state, "MENU", "KEY_ESCAPE returns from CONFIG to MENU")
+		assert_eq_str(ctrl.menu_view.profile_dropdown.get_selected_text(), "Zoe", "Returning from CONFIG syncs renamed profile")
+
+		if ctrl.am != null:
+			ctrl.am.stop_all()
+		host_control.remove_child(ctrl)
+		ctrl.free()
+		if FileAccess.file_exists(ctrl_cfg_path):
+			DirAccess.remove_absolute(ProjectSettings.globalize_path(ctrl_cfg_path))

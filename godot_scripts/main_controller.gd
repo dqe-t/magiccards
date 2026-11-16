@@ -6,6 +6,7 @@ var fm: FontManager = null
 var am: AudioManager = null
 var animal_mgr: AnimalManager = null
 var config: ConfigManager.GameConfigData = null
+var config_path: String = ConfigManager.DEFAULT_USER_CONFIG_PATH
 
 var menu_view: MainMenuView = null
 var config_view: ConfigView = null
@@ -31,26 +32,34 @@ func _ready() -> void:
 	self.am = AudioManager.new("res://assets/audio")
 	add_child(self.am)
 	self.animal_mgr = AnimalManager.new("res://assets/images/animals", "res://assets/videos/animals")
-	self.config = ConfigManager.load_config(ConfigManager.DEFAULT_USER_CONFIG_PATH)
+	self.config = ConfigManager.load_config(self.config_path)
 
 	var os_name: String = OS.get_name()
 	self.is_touch_device = (os_name == "Android" or os_name == "iOS")
 	if not self.is_touch_device:
 		_init_hand_cursor()
 
-	self.menu_view = MainMenuView.new(self.screen_w, self.screen_h, self.system_dpi, self.override_diag_inches)
-	var active_p: ConfigManager.UserProfile = self.config.get_active_profile()
-	self.menu_view.set_custom_title(MainMenuView.get_title_for_profile_or_system(active_p))
+	self.menu_view = MainMenuView.new(
+		self.screen_w,
+		self.screen_h,
+		self.system_dpi,
+		self.override_diag_inches,
+		self.config,
+		self.config_path
+	)
+	self.menu_view.sync_from_config()
 	self.config_view = ConfigView.new(
 		self.screen_w,
 		self.screen_h,
 		self.system_dpi,
 		self.override_diag_inches,
 		self.config,
-		ConfigManager.DEFAULT_USER_CONFIG_PATH,
+		self.config_path,
 		self
 	)
-	get_viewport().size_changed.connect(_on_viewport_size_changed)
+	var vp: Viewport = get_viewport()
+	if vp != null:
+		vp.size_changed.connect(_on_viewport_size_changed)
 
 
 func _parse_cli_args() -> void:
@@ -107,6 +116,8 @@ func _parse_cli_args() -> void:
 
 
 func _init_hand_cursor() -> void:
+	if DisplayServer.get_name() == "headless":
+		return
 	var cursor_path: String = "res://assets/images/icons/hand_cursor.svg"
 	if not FileAccess.file_exists(cursor_path):
 		return
@@ -119,7 +130,9 @@ func _init_hand_cursor() -> void:
 
 
 func _update_viewport_metrics() -> void:
-	var vp_size: Vector2i = Vector2i(get_viewport_rect().size)
+	var vp_size: Vector2i = Vector2i(1920, 1080)
+	if is_inside_tree():
+		vp_size = Vector2i(get_viewport_rect().size)
 	self.screen_w = maxi(320, vp_size.x)
 	self.screen_h = maxi(240, vp_size.y)
 	var dpi: int = DisplayServer.screen_get_dpi()
@@ -146,6 +159,10 @@ func _notification(what: int) -> void:
 
 func _handle_back_or_escape() -> void:
 	if self.current_state == "MENU":
+		if self.menu_view != null and self.menu_view.profile_dropdown != null and self.menu_view.profile_dropdown.is_open:
+			self.menu_view.profile_dropdown.close()
+			queue_redraw()
+			return
 		get_tree().quit()
 		return
 	if self.score_view != null:
@@ -153,6 +170,8 @@ func _handle_back_or_escape() -> void:
 		self.score_view = null
 	if self.am != null:
 		self.am.stop_all()
+	if self.menu_view != null and self.config != null:
+		self.menu_view.sync_from_config()
 	self.current_state = "MENU"
 	queue_redraw()
 
@@ -160,9 +179,17 @@ func _handle_back_or_escape() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventKey:
 		var key_ev: InputEventKey = event
-		if key_ev.pressed and not key_ev.echo and key_ev.keycode == KEY_ESCAPE:
-			_handle_back_or_escape()
-			return
+		if key_ev.pressed and not key_ev.echo:
+			if self.current_state == "MENU" and self.menu_view != null:
+				if self.menu_view.handle_key(key_ev.keycode):
+					var vp: Viewport = get_viewport()
+					if vp != null:
+						vp.set_input_as_handled()
+					queue_redraw()
+					return
+			if key_ev.keycode == KEY_ESCAPE:
+				_handle_back_or_escape()
+				return
 
 	if event is InputEventMouseMotion:
 		var mm: InputEventMouseMotion = event
@@ -242,20 +269,21 @@ func _transition_to(action: String) -> void:
 		if self.am != null:
 			self.am.stop_all()
 		if self.menu_view != null and self.config != null:
-			var act_p: ConfigManager.UserProfile = self.config.get_active_profile()
-			self.menu_view.set_custom_title(MainMenuView.get_title_for_profile_or_system(act_p))
+			self.menu_view.sync_from_config()
 		self.current_state = "MENU"
 	elif action == "CONFIG":
 		if self.score_view != null:
 			self.score_view.close()
 			self.score_view = null
+		if self.menu_view != null and self.menu_view.profile_dropdown != null:
+			self.menu_view.profile_dropdown.close()
 		self.config_view = ConfigView.new(
 			self.screen_w,
 			self.screen_h,
 			self.system_dpi,
 			self.override_diag_inches,
 			self.config,
-			ConfigManager.DEFAULT_USER_CONFIG_PATH,
+			self.config_path,
 			self
 		)
 		self.current_state = "CONFIG"
@@ -263,6 +291,8 @@ func _transition_to(action: String) -> void:
 		if self.score_view != null:
 			self.score_view.close()
 			self.score_view = null
+		if self.menu_view != null and self.menu_view.profile_dropdown != null:
+			self.menu_view.profile_dropdown.close()
 		if self.am != null:
 			self.am.stop_all()
 		var session_langs: Array[String] = []

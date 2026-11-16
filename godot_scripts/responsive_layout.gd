@@ -53,6 +53,8 @@ class ConfigGridMetrics extends RefCounted:
 
 
 class MenuMetrics extends RefCounted:
+	var profile_dropdown_rect: Rect2i
+	var profile_dropdown_font_size: int
 	var title_center: Vector2i
 	var title_font_size: int
 	var play_rect: Rect2i
@@ -280,6 +282,14 @@ static func compute_menu_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 
 	var cx: int = viewport_w / 2
 
+	var max_dd_h: int = mini(108, maxi(36, int(round(float(viewport_h) * 0.095))))
+	var dd_h: int = clampi(int(round(62.0 * eff_scale)), 36, max_dd_h)
+	var max_dd_w: int = maxi(180, viewport_w - 32)
+	var dd_w: int = mini(max_dd_w, clampi(int(round(320.0 * eff_scale)), 190, 520))
+	var dd_top_y: int = clampi(int(round(28.0 * base_scale)), 10, 44)
+	m.profile_dropdown_rect = Rect2i(cx - dd_w / 2, dd_top_y, dd_w, dd_h)
+	m.profile_dropdown_font_size = clampi(int(round(float(dd_h) * 0.42)), 16, 36)
+
 	var max_title_sz: int = maxi(28, int(round(float(viewport_h) * 0.105)))
 	m.title_font_size = clampi(int(round(77.0 * eff_scale)), 28, max_title_sz)
 
@@ -294,7 +304,10 @@ static func compute_menu_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 	var sub_gap: int = clampi(int(round(18.0 * eff_scale)), 8, 20)
 
 	var total_menu_h: int = m.title_font_size + title_gap + play_sz + gap + sub_sz + sub_gap + sub_sz
-	var start_top_y: int = maxi(14, int(round(float(viewport_h) * 0.23))) if viewport_h >= 900 else maxi(12, (viewport_h - total_menu_h) / 2)
+	var min_dd_gap: int = clampi(int(round(18.0 * base_scale)), 12, 32)
+	var min_top_below_dd: int = m.profile_dropdown_rect.end.y + min_dd_gap
+	var base_start_top_y: int = maxi(14, int(round(float(viewport_h) * 0.23))) if viewport_h >= 900 else maxi(12, (viewport_h - total_menu_h) / 2)
+	var start_top_y: int = maxi(min_top_below_dd, base_start_top_y)
 
 	var title_y: int = start_top_y + m.title_font_size / 2
 	var play_y: int = start_top_y + m.title_font_size + title_gap
