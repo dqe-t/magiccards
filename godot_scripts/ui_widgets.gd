@@ -45,6 +45,13 @@ const BUILTIN_SVGS: Dictionary = {
 		+ '<path d="M20 21a8 8 0 0 0-16 0"/>'
 		+ '</svg>'
 	),
+	"SPEAKER": (
+		'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="128" height="128" fill="none" stroke="#ffffff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">'
+		+ '<polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5" fill="#ffffff"/>'
+		+ '<path d="M15.54 8.46a5 5 0 0 1 0 7.07"/>'
+		+ '<path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>'
+		+ '</svg>'
+	),
 }
 
 static var _icon_cache: Dictionary = {}
@@ -146,6 +153,9 @@ class UIIconButton extends RefCounted:
 	var border_color: Color
 	var border_width: int
 	var hover_scale: float = 1.0
+	var disabled: bool = false
+	var show_shadow: bool = true
+	var disabled_icon_color: Color = Color8(145, 150, 160)
 
 	func _init(
 		p_rect: Rect2i,
@@ -167,10 +177,10 @@ class UIIconButton extends RefCounted:
 		self.border_width = p_border_width
 
 	func is_hovered(pos: Vector2i) -> bool:
-		return self.rect.has_point(pos)
+		return (not self.disabled) and self.rect.has_point(pos)
 
 	func is_clicked(pos: Vector2i) -> bool:
-		return self.rect.has_point(pos)
+		return (not self.disabled) and self.rect.has_point(pos)
 
 	func render(
 		canvas: CanvasItem,
@@ -188,20 +198,27 @@ class UIIconButton extends RefCounted:
 
 		var pressed: bool = hover and is_mouse_down
 		var draw_rect: Rect2 = UIWidgets.compute_button_rect(self.rect, self.hover_scale, pressed)
-		var col: Color = self.hover_color if hover else self.bg_color
-		col.a = alpha
-		var b_col: Color = self.border_color
-		b_col.a = alpha
+		var is_flat_transparent: bool = (not self.show_shadow) and self.border_width <= 0 and self.bg_color.a <= 0.001
+		var col: Color
+		if self.disabled:
+			col = Color(0.0, 0.0, 0.0, 0.0) if is_flat_transparent else Color8(225, 227, 232)
+		else:
+			col = self.hover_color if hover else self.bg_color
+		col.a *= alpha
+		var b_col: Color = Color8(175, 180, 188) if self.disabled else self.border_color
+		b_col.a *= alpha
+		var shadow_y: float = 0.0 if not self.show_shadow else (1.0 if self.disabled else (2.0 if pressed else 3.0))
 
-		UIWidgets.draw_rounded_box(
-			canvas,
-			draw_rect,
-			self.border_radius,
-			col,
-			b_col,
-			self.border_width,
-			2.0 if pressed else 3.0
-		)
+		if col.a > 0.001 or self.border_width > 0 or shadow_y > 0.0:
+			UIWidgets.draw_rounded_box(
+				canvas,
+				draw_rect,
+				self.border_radius,
+				col,
+				b_col,
+				self.border_width,
+				shadow_y
+			)
 
 		var base_sz: int = mini(int(draw_rect.size.x), int(draw_rect.size.y)) / 2
 		var icon_sz: int = maxi(16, int(round(float(base_sz) * 1.3)))
@@ -216,8 +233,8 @@ class UIIconButton extends RefCounted:
 				float(icon_sz),
 				float(icon_sz)
 			)
-			var ic: Color = self.icon_color
-			ic.a = alpha
+			var ic: Color = self.disabled_icon_color if self.disabled else self.icon_color
+			ic.a *= alpha
 			canvas.draw_texture_rect(tex, icon_rect, false, ic)
 
 

@@ -23,6 +23,7 @@ class CardMetrics extends RefCounted:
 	var corner_radius: int
 	var physical_width_inches: float
 	var screen_width_ratio: float
+	var repeat_btn_rect: Rect2i
 
 
 class HeaderMetrics extends RefCounted:
@@ -152,7 +153,7 @@ static func compute_card_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 	metrics.corner_radius = mini(int(round(28.0 * card_scale)), metrics.card_width / 6)
 
 	var min_top_y: int = int(round(header_reserve))
-	var centered_y: int = (viewport_h - metrics.card_height) / 2 + int(round(30.0 * (float(viewport_h) / 1080.0)))
+	var centered_y: int = (viewport_h - metrics.card_height) / 2 - int(round(20.0 * (float(viewport_h) / 1080.0)))
 	metrics.card_y = maxi(min_top_y, centered_y)
 	if metrics.card_y + metrics.card_height > viewport_h - int(bottom_margin * 0.5):
 		metrics.card_y = maxi(min_top_y, (viewport_h + min_top_y - metrics.card_height) / 2)
@@ -160,6 +161,18 @@ static func compute_card_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 	metrics.physical_width_inches = float(metrics.card_width) / ppi
 	var five_card_total_w: int = layout_cards * metrics.card_width + (layout_cards - 1) * metrics.spacing
 	metrics.screen_width_ratio = float(five_card_total_w) / float(viewport_w)
+
+	var btn_size: int = clampi(int(round(float(metrics.card_height) * 0.34)), 56, 108)
+	var card_bottom: int = metrics.card_y + metrics.card_height
+	var remaining_h: int = maxi(0, viewport_h - card_bottom)
+	var available_pad: int = maxi(0, remaining_h - btn_size)
+	var gap: int = clampi(int(round(float(available_pad) * 0.36)), 14, 96)
+	var btn_y: int = mini(card_bottom + gap, viewport_h - btn_size - 12)
+	if btn_y <= card_bottom + 4 and card_bottom + 4 + btn_size <= viewport_h:
+		btn_y = card_bottom + 4
+	var btn_x: int = (viewport_w - btn_size) / 2
+	metrics.repeat_btn_rect = Rect2i(btn_x, btn_y, btn_size, btn_size)
+
 	return metrics
 
 
@@ -306,7 +319,9 @@ static func compute_menu_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 	var total_menu_h: int = m.title_font_size + title_gap + play_sz + gap + sub_sz + sub_gap + sub_sz
 	var min_dd_gap: int = clampi(int(round(18.0 * base_scale)), 12, 32)
 	var min_top_below_dd: int = m.profile_dropdown_rect.end.y + min_dd_gap
-	var base_start_top_y: int = maxi(14, int(round(float(viewport_h) * 0.23))) if viewport_h >= 900 else maxi(12, (viewport_h - total_menu_h) / 2)
+	var avail_top: int = m.profile_dropdown_rect.end.y
+	var avail_h: int = maxi(0, viewport_h - avail_top)
+	var base_start_top_y: int = maxi(12, avail_top + int(round(float(avail_h - total_menu_h) * 0.45)))
 	var start_top_y: int = maxi(min_top_below_dd, base_start_top_y)
 
 	var title_y: int = start_top_y + m.title_font_size / 2

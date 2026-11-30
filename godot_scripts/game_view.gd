@@ -17,6 +17,7 @@ var has_played_question: bool = false
 var header_metrics: ResponsiveLayout.HeaderMetrics = null
 var card_metrics: ResponsiveLayout.CardMetrics = null
 var btn_menu: UIWidgets.UIIconButton = null
+var btn_repeat: UIWidgets.UIIconButton = null
 
 
 func _init(
@@ -68,6 +69,47 @@ func _rebuild_header() -> void:
 	)
 
 
+func _rebuild_repeat_button() -> void:
+	if self.card_metrics == null:
+		return
+	var r_rect: Rect2i = self.card_metrics.repeat_btn_rect
+	if r_rect.size.x <= 0 or r_rect.size.y <= 0:
+		return
+	self.btn_repeat = UIWidgets.UIIconButton.new(
+		r_rect,
+		"SPEAKER",
+		Color(0.0, 0.0, 0.0, 0.0),
+		Color(0.0, 0.0, 0.0, 0.06),
+		Color8(82, 88, 100),
+		r_rect.size.x / 2,
+		Color(0.0, 0.0, 0.0, 0.0),
+		0
+	)
+	self.btn_repeat.show_shadow = false
+	self.btn_repeat.disabled_icon_color = Color8(205, 209, 217)
+	_sync_repeat_button_state()
+
+
+func _is_repeat_button_enabled() -> bool:
+	return self.phase == "WAITING_GUESS" and not self.audio_mgr.is_voice_busy()
+
+
+func _sync_repeat_button_state() -> void:
+	if self.btn_repeat != null:
+		self.btn_repeat.disabled = not _is_repeat_button_enabled()
+
+
+func _replay_question() -> void:
+	if not _is_repeat_button_enabled():
+		return
+	self.audio_mgr.play_voice(
+		self.session.current_round.target_symbol,
+		"question",
+		self.session.current_round.prompt_mode
+	)
+	_sync_repeat_button_state()
+
+
 func resize(
 	p_screen_w: int,
 	p_screen_h: int,
@@ -103,6 +145,7 @@ func resize(
 				self.card_metrics.card_height
 			)
 			self.cards[i].update_layout_target(r, self.screen_w)
+		_rebuild_repeat_button()
 
 
 func _setup_round() -> void:
@@ -134,11 +177,18 @@ func _setup_round() -> void:
 		)
 		self.cards.append(CardItem.new(symbols[i], i, r, self.screen_w, 0.08))
 
+	_rebuild_repeat_button()
+
 
 func handle_click(pos: Vector2i) -> String:
 	if self.btn_menu != null and self.btn_menu.is_clicked(pos):
 		self.audio_mgr.stop_all()
 		return "MENU"
+
+	_sync_repeat_button_state()
+	if self.btn_repeat != null and self.btn_repeat.is_clicked(pos):
+		_replay_question()
+		return ""
 
 	if self.phase == "WAITING_GUESS":
 		for card: CardItem in self.cards:
@@ -162,6 +212,7 @@ func _handle_card_click(card: CardItem) -> void:
 		self.audio_mgr.play_sfx_wrong()
 		card.trigger_red_flash()
 		self.audio_mgr.play_voice(card.symbol, "ans_neg", self.session.current_round.prompt_mode)
+	_sync_repeat_button_state()
 
 
 func update(dt: float) -> String:
@@ -205,6 +256,7 @@ func update(dt: float) -> String:
 			else:
 				return "SCORE"
 
+	_sync_repeat_button_state()
 	return ""
 
 
@@ -222,6 +274,8 @@ func render(
 
 	canvas.draw_rect(Rect2(0.0, 0.0, float(self.screen_w), float(self.screen_h)), Color.WHITE, true)
 	self.btn_menu.render(canvas, mouse_pos, is_mouse_down, 1.0)
+	if self.btn_repeat != null:
+		self.btn_repeat.render(canvas, mouse_pos, is_mouse_down, 1.0)
 
 	var active_idx: int = self.session.current_round_num - 1
 	var pop_prog: float = minf(1.0, self.phase_time / 0.35) if self.phase == "SOLVED_FEEDBACK" else -1.0
