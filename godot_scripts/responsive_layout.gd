@@ -23,6 +23,7 @@ class CardMetrics extends RefCounted:
 	var corner_radius: int
 	var physical_width_inches: float
 	var screen_width_ratio: float
+	var repeat_btn_rect: Rect2i
 
 
 class HeaderMetrics extends RefCounted:
@@ -160,6 +161,17 @@ static func compute_card_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 	metrics.physical_width_inches = float(metrics.card_width) / ppi
 	var five_card_total_w: int = layout_cards * metrics.card_width + (layout_cards - 1) * metrics.spacing
 	metrics.screen_width_ratio = float(five_card_total_w) / float(viewport_w)
+
+	var btn_size: int = clampi(int(round(float(metrics.card_height) * 0.24)), 44, 72)
+	var card_bottom: int = metrics.card_y + metrics.card_height
+	var remaining_h: int = maxi(0, viewport_h - card_bottom)
+	var gap: int = clampi(int(round(float(remaining_h) * 0.25)), 10, 32)
+	var btn_y: int = mini(card_bottom + gap, viewport_h - btn_size - 12)
+	if btn_y <= card_bottom + 4 and card_bottom + 4 + btn_size <= viewport_h:
+		btn_y = card_bottom + 4
+	var btn_x: int = (viewport_w - btn_size) / 2
+	metrics.repeat_btn_rect = Rect2i(btn_x, btn_y, btn_size, btn_size)
+
 	return metrics
 
 

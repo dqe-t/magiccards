@@ -32,6 +32,7 @@ func run_all(host_control: Control) -> void:
 	_test_menu_profile_dropdown_and_keyboard(host_control)
 	_test_config_scrolling(host_control)
 	_test_views(host_control)
+	_test_repeat_question_button(host_control)
 	_test_dynamic_bilingual_titles_and_localization(host_control)
 
 
@@ -779,3 +780,134 @@ func _test_menu_profile_dropdown_and_keyboard(host_control: Control) -> void:
 		ctrl.free()
 		if FileAccess.file_exists(ctrl_cfg_path):
 			DirAccess.remove_absolute(ProjectSettings.globalize_path(ctrl_cfg_path))
+
+
+class MockVoiceAudioManager extends AudioManager:
+	var mock_busy: bool = false
+	var question_play_count: int = 0
+	var last_utterance_type: String = ""
+	var last_symbol: String = ""
+
+	func _init() -> void:
+		super("res://assets/audio")
+
+	func is_voice_busy() -> bool:
+		return self.mock_busy
+
+	func play_voice(symbol: String, utterance_type: String, _prompt_mode: String) -> bool:
+		self.last_symbol = symbol
+		self.last_utterance_type = utterance_type
+		if utterance_type == "question":
+			self.question_play_count += 1
+		self.mock_busy = true
+		return true
+
+
+func _test_repeat_question_button(host_control: Control) -> void:
+	FailFast.clear_last_error()
+
+	# 1. SPEAKER icon rasterization and UIIconButton disabled state
+	var speaker_tex: Texture2D = UIWidgets.get_icon_texture("SPEAKER", 48)
+	assert_true(speaker_tex != null, "UIWidgets loads SPEAKER SVG icon")
+
+	var btn: UIWidgets.UIIconButton = UIWidgets.UIIconButton.new(
+		Rect2i(10, 10, 60, 60),
+		"SPEAKER",
+		Color.WHITE,
+		Color8(240, 240, 245),
+		Color8(20, 20, 25),
+		12,
+		Color8(20, 20, 25),
+		2
+	)
+	assert_true(btn.is_clicked(Vector2i(40, 40)), "Enabled repeat button registers click")
+	assert_true(btn.is_hovered(Vector2i(40, 40)), "Enabled repeat button registers hover")
+	btn.disabled = true
+	assert_false(btn.is_clicked(Vector2i(40, 40)), "Disabled repeat button ignores click")
+	assert_false(btn.is_hovered(Vector2i(40, 40)), "Disabled repeat button ignores hover")
+
+	# 2. ResponsiveLayout places repeat button strictly below cards on desktop & phone
+	var cm_desk: ResponsiveLayout.CardMetrics = ResponsiveLayout.compute_card_metrics(1920, 1080, 96, 5, 27.0)
+	assert_true(cm_desk.repeat_btn_rect.size.x > 0 and cm_desk.repeat_btn_rect.size.y > 0, "Desktop repeat button has positive size")
+	assert_true(cm_desk.repeat_btn_rect.position.y > cm_desk.card_y + cm_desk.card_height, "Desktop repeat button sits below cards")
+	assert_true(cm_desk.repeat_btn_rect.end.y <= 1080, "Desktop repeat button fits within viewport")
+
+	var cm_phone: ResponsiveLayout.CardMetrics = ResponsiveLayout.compute_card_metrics(800, 400, 96, 5, 6.0)
+	assert_true(cm_phone.repeat_btn_rect.size.x > 0 and cm_phone.repeat_btn_rect.size.y > 0, "Phone repeat button has positive size")
+	assert_true(cm_phone.repeat_btn_rect.position.y > cm_phone.card_y + cm_phone.card_height, "Phone repeat button sits below cards")
+	assert_true(cm_phone.repeat_btn_rect.end.y <= 400, "Phone repeat button fits within viewport")
+
+	# 3. GameView disabled/enabled lifecycle with MockVoiceAudioManager
+	var mock_am: MockVoiceAudioManager = MockVoiceAudioManager.new()
+	host_control.add_child(mock_am)
+	var cfg: ConfigManager.GameConfigData = ConfigManager.create_default_config()
+	var prof: ConfigManager.UserProfile = cfg.get_active_profile()
+	var rng: RandomNumberGenerator = RandomNumberGenerator.new()
+	rng.seed = 42
+	var ws: WeightedSelector = WeightedSelector.new(prof.symbol_memory, rng)
+	var session: GameSession = GameSession.new(prof.selected_symbols, true, false, true, false, ws)
+	var gv: GameView = GameView.new(1920, 1080, 96, 27.0, session, mock_am)
+
+	assert_true(gv.btn_repeat != null, "GameView creates repeat question button")
+	assert_true(gv.btn_repeat.disabled, "Repeat button starts disabled during FLYING_IN")
+
+	var repeat_center: Vector2i = gv.btn_repeat.rect.get_center()
+	gv.handle_click(repeat_center)
+	assert_eq_str(str(mock_am.question_play_count), "0", "Clicking repeat during FLYING_IN does not play question")
+
+	# Advance into WAITING_GUESS while question voice is still playing
+	gv.update(0.25)
+	assert_eq_str(str(mock_am.question_play_count), "1", "Question plays once during FLYING_IN")
+	gv.update(0.45)
+	assert_eq_str(gv.phase, "WAITING_GUESS", "GameView enters WAITING_GUESS")
+	assert_true(gv.btn_repeat.disabled, "Repeat button stays disabled while question voice is still playing")
+	gv.handle_click(repeat_center)
+	assert_eq_str(str(mock_am.question_play_count), "1", "Clicking repeat while question voice plays is ignored")
+
+	# Question voice finishes -> button becomes enabled
+	mock_am.mock_busy = false
+	gv.update(0.02)
+	assert_false(gv.btn_repeat.disabled, "Repeat button becomes enabled once question audio finishes")
+
+	# Clicking repeat replays the target question and disables button again while playing
+	gv.handle_click(repeat_center)
+	assert_eq_str(str(mock_am.question_play_count), "2", "Clicking enabled repeat button replays question")
+	assert_eq_str(mock_am.last_symbol, session.current_round.target_symbol, "Replayed question matches target symbol")
+	assert_true(gv.btn_repeat.disabled, "Repeat button disables immediately while replayed question plays")
+
+	# Replay finishes -> button re-enables
+	mock_am.mock_busy = false
+	gv.update(0.02)
+	assert_false(gv.btn_repeat.disabled, "Repeat button re-enables after replayed question finishes")
+
+	# Clicking a wrong card plays ans_neg voice -> button disables until voice finishes
+	var wrong_card: CardItem = null
+	var target_card: CardItem = null
+	for c: CardItem in gv.cards:
+		if c.symbol == session.current_round.target_symbol:
+			target_card = c
+		elif wrong_card == null:
+			wrong_card = c
+	gv.handle_click(wrong_card.target_rect.get_center())
+	assert_eq_str(mock_am.last_utterance_type, "ans_neg", "Wrong card click plays ans_neg voice")
+	assert_true(gv.btn_repeat.disabled, "Repeat button disables while card-click voice is playing")
+	gv.handle_click(repeat_center)
+	assert_eq_str(str(mock_am.question_play_count), "2", "Clicking repeat while ans_neg voice plays is ignored")
+
+	mock_am.mock_busy = false
+	gv.update(0.02)
+	assert_false(gv.btn_repeat.disabled, "Repeat button re-enables once card-click voice finishes")
+
+	# Resize updates repeat button rect
+	var old_rect: Rect2i = gv.btn_repeat.rect
+	gv.resize(800, 400, 96, 6.0)
+	assert_true(gv.btn_repeat.rect != old_rect, "Resize updates repeat button rect")
+	assert_true(gv.btn_repeat.rect.position.y > gv.card_metrics.card_y + gv.card_metrics.card_height, "Resized repeat button remains below cards")
+
+	# Solving round disables repeat button during SOLVED_FEEDBACK
+	gv.handle_click(target_card.target_rect.get_center())
+	assert_eq_str(gv.phase, "SOLVED_FEEDBACK", "Clicking target enters SOLVED_FEEDBACK")
+	assert_true(gv.btn_repeat.disabled, "Repeat button stays disabled during SOLVED_FEEDBACK")
+
+	host_control.remove_child(mock_am)
+	mock_am.free()
