@@ -11,15 +11,38 @@ function storageKey(configPath) {
 function getStorageItem(key) {
   try {
     if (typeof localStorage !== 'undefined' && localStorage !== null) {
-      return localStorage.getItem(key);
+      const val = localStorage.getItem(key);
+      if (val !== null) {
+        return val;
+      }
     }
   } catch {
-    // Fallback to in-memory map in restricted environments
+    // Fallback to native injection or in-memory map
+  }
+  if (
+    key === storageKey('user://config.json') &&
+    typeof window !== 'undefined' &&
+    typeof window.__NATIVE_INITIAL_CONFIG__ === 'string' &&
+    window.__NATIVE_INITIAL_CONFIG__.trim().length > 0
+  ) {
+    return window.__NATIVE_INITIAL_CONFIG__;
   }
   return memoryStorageFallback.has(key) ? memoryStorageFallback.get(key) : null;
 }
 
 function setStorageItem(key, value) {
+  if (
+    key === storageKey('user://config.json') &&
+    typeof window !== 'undefined' &&
+    typeof window.__nativeSaveConfig === 'function'
+  ) {
+    try {
+      window.__nativeSaveConfig(value);
+      window.__NATIVE_INITIAL_CONFIG__ = value;
+    } catch {
+      // Ignore native bridge error
+    }
+  }
   try {
     if (typeof localStorage !== 'undefined' && localStorage !== null) {
       localStorage.setItem(key, value);

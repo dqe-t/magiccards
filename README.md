@@ -48,14 +48,21 @@ Output report: `output/device_screenshots_report.md` (screenshots stored in `out
 
 ---
 
-## 📦 Build & Distribution (Android & iOS)
+## 📦 Build & Distribution (Windows `.exe`, Android & iOS)
 
-### 1. Build Web Assets & Sync Capacitor
+### 1. Build Standalone Windows Executable (`.exe`)
+Builds a single zero-dependency native Windows GUI executable (~41–43 MB, down from ~189 MB in Godot) powered by Go + Edge WebView2:
+```powershell
+python scripts/build_exe.py
+```
+Output: `dist/les_cartes_magiques.exe` (fullscreen by default, or windowed with `--windowed --width 1280 --height 800 --screen-inches 10.1`).
+
+### 2. Build Web Assets & Sync Capacitor
 ```powershell
 npm run cap:sync
 ```
 
-### 2. Build Signed Android App Bundle (.aab) & Standalone APK (.apk)
+### 3. Build Signed Android App Bundle (.aab) & Standalone APK (.apk)
 #### Android Prerequisites:
 1. **Android SDK & Build-Tools:** Android SDK Platform 34 installed (`ANDROID_HOME` or `%LOCALAPPDATA%\Android\Sdk`).
 2. **OpenJDK 17:** Installed and configured in `PATH` / `JAVA_HOME`.

@@ -12,6 +12,8 @@ env/
 # Node & Capacitor Web Build
 node_modules/
 www/
+desktop/assets_bundle.zip
+desktop/*.syso
 
 # Build & Distribution artifacts
 build/

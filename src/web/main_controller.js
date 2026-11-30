@@ -250,6 +250,14 @@ export class MainController {
   }
 
   _quitApplication() {
+    if (typeof window !== 'undefined' && typeof window.__nativeQuit === 'function') {
+      try {
+        window.__nativeQuit();
+        return;
+      } catch {
+        // Fallback below
+      }
+    }
     if (Capacitor.isNativePlatform()) {
       CapApp.exitApp().catch(() => {});
     } else if (typeof window !== 'undefined' && typeof window.close === 'function') {

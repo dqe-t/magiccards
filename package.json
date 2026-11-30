@@ -10,7 +10,8 @@
     "build": "vite build && node scripts/sync_web_assets.mjs",
     "preview": "vite preview",
     "test": "vitest run",
-    "cap:sync": "npm run build && npx cap sync android"
+    "cap:sync": "npm run build && npx cap sync android",
+    "build:exe": "python scripts/build_exe.py"
   },
   "dependencies": {
     "@capacitor/android": "^6.2.0",
