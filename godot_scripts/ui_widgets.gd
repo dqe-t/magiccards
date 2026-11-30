@@ -154,6 +154,8 @@ class UIIconButton extends RefCounted:
 	var border_width: int
 	var hover_scale: float = 1.0
 	var disabled: bool = false
+	var show_shadow: bool = true
+	var disabled_icon_color: Color = Color8(145, 150, 160)
 
 	func _init(
 		p_rect: Rect2i,
@@ -196,21 +198,27 @@ class UIIconButton extends RefCounted:
 
 		var pressed: bool = hover and is_mouse_down
 		var draw_rect: Rect2 = UIWidgets.compute_button_rect(self.rect, self.hover_scale, pressed)
-		var col: Color = Color8(225, 227, 232) if self.disabled else (self.hover_color if hover else self.bg_color)
-		col.a = alpha
+		var is_flat_transparent: bool = (not self.show_shadow) and self.border_width <= 0 and self.bg_color.a <= 0.001
+		var col: Color
+		if self.disabled:
+			col = Color(0.0, 0.0, 0.0, 0.0) if is_flat_transparent else Color8(225, 227, 232)
+		else:
+			col = self.hover_color if hover else self.bg_color
+		col.a *= alpha
 		var b_col: Color = Color8(175, 180, 188) if self.disabled else self.border_color
-		b_col.a = alpha
-		var shadow_y: float = 1.0 if self.disabled else (2.0 if pressed else 3.0)
+		b_col.a *= alpha
+		var shadow_y: float = 0.0 if not self.show_shadow else (1.0 if self.disabled else (2.0 if pressed else 3.0))
 
-		UIWidgets.draw_rounded_box(
-			canvas,
-			draw_rect,
-			self.border_radius,
-			col,
-			b_col,
-			self.border_width,
-			shadow_y
-		)
+		if col.a > 0.001 or self.border_width > 0 or shadow_y > 0.0:
+			UIWidgets.draw_rounded_box(
+				canvas,
+				draw_rect,
+				self.border_radius,
+				col,
+				b_col,
+				self.border_width,
+				shadow_y
+			)
 
 		var base_sz: int = mini(int(draw_rect.size.x), int(draw_rect.size.y)) / 2
 		var icon_sz: int = maxi(16, int(round(float(base_sz) * 1.3)))
@@ -225,8 +233,8 @@ class UIIconButton extends RefCounted:
 				float(icon_sz),
 				float(icon_sz)
 			)
-			var ic: Color = Color8(145, 150, 160) if self.disabled else self.icon_color
-			ic.a = alpha
+			var ic: Color = self.disabled_icon_color if self.disabled else self.icon_color
+			ic.a *= alpha
 			canvas.draw_texture_rect(tex, icon_rect, false, ic)
 
 

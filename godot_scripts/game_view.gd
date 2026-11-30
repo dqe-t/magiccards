@@ -78,13 +78,15 @@ func _rebuild_repeat_button() -> void:
 	self.btn_repeat = UIWidgets.UIIconButton.new(
 		r_rect,
 		"SPEAKER",
-		Color.WHITE,
-		Color8(240, 240, 245),
-		Color8(20, 20, 25),
-		maxi(12, int(round(float(r_rect.size.x) * 0.22))),
-		Color8(20, 20, 25),
-		2
+		Color(0.0, 0.0, 0.0, 0.0),
+		Color(0.0, 0.0, 0.0, 0.06),
+		Color8(82, 88, 100),
+		r_rect.size.x / 2,
+		Color(0.0, 0.0, 0.0, 0.0),
+		0
 	)
+	self.btn_repeat.show_shadow = false
+	self.btn_repeat.disabled_icon_color = Color8(205, 209, 217)
 	_sync_repeat_button_state()
 
 
