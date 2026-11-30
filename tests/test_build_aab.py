@@ -1,4 +1,4 @@
-"""Unit tests for scripts/build_aab.py."""
+"""Unit tests for Capacitor Android build pipeline (scripts/build_aab.py)."""
 
 from pathlib import Path
 import pytest
@@ -7,13 +7,14 @@ from scripts.build_aab import (
     ensure_release_keystore,
     mirror_to_play_store_assets,
     resolve_android_sdk,
-    resolve_godot_binary,
     resolve_java_home,
+    resolve_npm_binary,
+    resolve_or_create_local_keystore_password,
 )
 
 
 def test_resolve_paths_happy_path() -> None:
-    """Happy path: successfully resolve Android SDK, Java home, and Godot binary."""
+    """Happy path: successfully resolve Android SDK, Java home, and npm binary."""
     sdk = resolve_android_sdk()
     assert sdk.is_dir()
     assert (sdk / "platforms").is_dir()
@@ -21,8 +22,8 @@ def test_resolve_paths_happy_path() -> None:
     java = resolve_java_home()
     assert java.is_dir()
 
-    godot = resolve_godot_binary()
-    assert godot.is_file()
+    npm_bin = resolve_npm_binary()
+    assert npm_bin.is_file()
 
 
 def test_resolve_android_sdk_invalid_path_failure(tmp_path: Path) -> None:
@@ -32,11 +33,11 @@ def test_resolve_android_sdk_invalid_path_failure(tmp_path: Path) -> None:
         resolve_android_sdk(custom_path=str(invalid_dir))
 
 
-def test_resolve_godot_binary_invalid_path_failure(tmp_path: Path) -> None:
-    """Failure path 2: nonexistent Godot binary path throws FileNotFoundError."""
-    invalid_bin = tmp_path / "missing_godot.exe"
-    with pytest.raises(FileNotFoundError, match="Specified Godot binary does not exist"):
-        resolve_godot_binary(custom_path=str(invalid_bin))
+def test_resolve_npm_binary_invalid_path_failure(tmp_path: Path) -> None:
+    """Failure path 2: nonexistent npm binary path throws FileNotFoundError."""
+    invalid_bin = tmp_path / "missing_npm.cmd"
+    with pytest.raises(FileNotFoundError, match="Specified npm binary does not exist"):
+        resolve_npm_binary(custom_path=str(invalid_bin))
 
 
 def test_ensure_release_keystore_empty_credentials_failure(tmp_path: Path) -> None:
@@ -49,6 +50,15 @@ def test_ensure_release_keystore_empty_credentials_failure(tmp_path: Path) -> No
 
     with pytest.raises(ValueError, match="Keystore password is required"):
         ensure_release_keystore(keystore, alias="alias", password="", java_home=java)
+
+
+def test_local_keystore_password_persistence(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Happy path: auto-generates and persists local keystore password outside source control."""
+    monkeypatch.delenv("ANDROID_KEYSTORE_PASSWORD", raising=False)
+    pw1 = resolve_or_create_local_keystore_password(tmp_path)
+    pw2 = resolve_or_create_local_keystore_password(tmp_path)
+    assert len(pw1) >= 16
+    assert pw1 == pw2
 
 
 def test_mirror_to_play_store_assets_empty_or_missing_failure(tmp_path: Path) -> None:

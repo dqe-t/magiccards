@@ -1,4 +1,4 @@
-"""Unit tests for screenshot automation and reporting pipeline."""
+"""Unit tests for Capacitor/Web screenshot automation and reporting pipeline."""
 
 from pathlib import Path
 import pytest
@@ -6,9 +6,9 @@ import pytest
 from scripts.capture_screenshots import (
     DeviceFormat,
     ScreenType,
-    build_godot_capture_command,
+    build_headless_capture_command,
     generate_markdown_report,
-    run_godot_capture,
+    run_browser_capture,
     verify_screenshots,
 )
 
@@ -95,17 +95,17 @@ def test_failure_path_empty_screenshot_file(tmp_path: Path) -> None:
         verify_screenshots(output_dir, SAMPLE_DEVICES, SAMPLE_SCREENS)
 
 
-def test_failure_path_invalid_godot_binary(tmp_path: Path) -> None:
-    """Failure Path 3: Raises FileNotFoundError when an invalid Godot binary path is passed."""
-    non_existent_binary = tmp_path / "missing_godot_executable.exe"
-    with pytest.raises(FileNotFoundError, match="Godot binary not found"):
-        run_godot_capture(non_existent_binary, tmp_path)
+def test_failure_path_invalid_browser_binary(tmp_path: Path) -> None:
+    """Failure Path 3: Raises FileNotFoundError when an invalid browser binary path is passed."""
+    non_existent_binary = tmp_path / "missing_browser.exe"
+    with pytest.raises(FileNotFoundError, match="Browser binary not found"):
+        run_browser_capture(non_existent_binary, tmp_path, tmp_path / "out", SAMPLE_DEVICES, SAMPLE_SCREENS)
 
 
-def test_godot_command_disables_audio(tmp_path: Path) -> None:
+def test_capture_command_mutes_audio(tmp_path: Path) -> None:
     """Happy Path: Verifies that screenshot command strictly disables audio output."""
-    godot_bin = tmp_path / "godot_console.exe"
-    cmd = build_godot_capture_command(godot_bin, tmp_path)
-    assert "--audio-driver" in cmd
-    idx = cmd.index("--audio-driver")
-    assert cmd[idx + 1] == "Dummy"
+    browser_bin = tmp_path / "msedge.exe"
+    out_png = tmp_path / "shot.png"
+    cmd = build_headless_capture_command(browser_bin, "http://127.0.0.1:8080", out_png, 1920, 1080)
+    assert "--mute-audio" in cmd
+    assert "--headless=new" in cmd

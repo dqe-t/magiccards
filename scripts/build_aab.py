@@ -1,11 +1,13 @@
-"""Android App Bundle (.aab) generation script for Les Cartes Magiques.
+"""Android App Bundle (.aab) and APK build script for Les Cartes Magiques (Capacitor).
 
-Automates environment checks, release keystore provisioning, Godot Gradle export,
-and mirroring of the final artifact into play_store_assets/.
+Automates environment checks, local release keystore provisioning, Vite + Capacitor
+Android sync, Gradle release builds (bundleRelease + assembleRelease), and mirroring
+the signed bundle into play_store_assets/.
 """
 
 import os
 from pathlib import Path
+import secrets
 import shutil
 import subprocess
 import sys
@@ -58,6 +60,10 @@ def resolve_java_home(custom_path: str | None = None) -> Path:
     if os.environ.get("JAVA_HOME"):
         candidates.append(Path(os.environ["JAVA_HOME"]))
 
+    java_bin = shutil.which("java")
+    if java_bin:
+        candidates.append(Path(java_bin).resolve().parent.parent)
+
     candidates.append(Path(r"C:\Program Files\Microsoft\jdk-17.0.20.101-hotspot"))
 
     for candidate in candidates:
@@ -70,29 +76,25 @@ def resolve_java_home(custom_path: str | None = None) -> Path:
     )
 
 
-def resolve_godot_binary(custom_path: str | None = None) -> Path:
-    """Resolve Godot executable path.
+def resolve_npm_binary(custom_path: str | None = None) -> Path:
+    """Resolve npm executable path for building and syncing the Capacitor web app.
 
     Raises:
-        FileNotFoundError: If Godot console binary is not found.
+        FileNotFoundError: If npm binary is not found.
     """
     if custom_path:
         path = Path(custom_path)
         if path.is_file():
             return path.resolve()
-        raise FileNotFoundError(f"Specified Godot binary does not exist: {custom_path}")
+        raise FileNotFoundError(f"Specified npm binary does not exist: {custom_path}")
 
-    for cmd in ["godot_console.exe", "godot.exe", "godot"]:
+    cmds = ["npm.cmd", "npm"] if sys.platform == "win32" else ["npm"]
+    for cmd in cmds:
         found = shutil.which(cmd)
         if found:
             return Path(found).resolve()
 
-    local_app_data = Path(os.environ.get("LOCALAPPDATA", ""))
-    winget_link = local_app_data / "Microsoft" / "WinGet" / "Links" / "godot_console.exe"
-    if winget_link.is_file():
-        return winget_link.resolve()
-
-    raise FileNotFoundError("CRITICAL: Godot executable not found in PATH.")
+    raise FileNotFoundError("CRITICAL: npm executable not found in PATH.")
 
 
 def ensure_release_keystore(
@@ -147,50 +149,100 @@ def ensure_release_keystore(
     return keystore_path.resolve()
 
 
-def export_aab(
+def resolve_or_create_local_keystore_password(keystore_dir: Path) -> str:
+    """Resolve keystore password from ANDROID_KEYSTORE_PASSWORD or gitignored local file."""
+    env_pass = os.environ.get("ANDROID_KEYSTORE_PASSWORD", "").strip()
+    if env_pass:
+        return env_pass
+
+    pass_file = keystore_dir / ".keystore_pass"
+    if pass_file.is_file():
+        saved = pass_file.read_text(encoding="utf-8").strip()
+        if saved:
+            return saved
+
+    keystore_dir.mkdir(parents=True, exist_ok=True)
+    generated = secrets.token_urlsafe(18)
+    pass_file.write_text(generated, encoding="utf-8")
+    return generated
+
+
+def sync_capacitor_android(project_dir: Path, npm_bin: Path) -> None:
+    """Build web bundle and sync assets into Capacitor Android project."""
+    res = subprocess.run(
+        [str(npm_bin), "run", "cap:sync"],
+        cwd=str(project_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if res.returncode != 0:
+        raise RuntimeError(
+            f"Capacitor sync failed (code {res.returncode}):\n{res.stderr}\n{res.stdout}"
+        )
+
+
+def export_capacitor_android(
     project_dir: Path,
     output_aab: Path,
-    godot_bin: Path,
+    output_apk: Path,
     java_home: Path,
     android_sdk: Path,
-) -> Path:
-    """Execute Godot headless release export to generate the Android App Bundle (.aab).
+    keystore_path: Path,
+    key_alias: str,
+    keystore_password: str,
+) -> tuple[Path, Path]:
+    """Execute Gradle release build for Capacitor Android (.aab and .apk).
 
     Raises:
-        RuntimeError: If export process returns non-zero or output .aab is missing/empty.
+        RuntimeError: If Gradle fails or expected outputs are missing.
     """
+    android_dir = project_dir / "android"
+    gradlew = android_dir / ("gradlew.bat" if sys.platform == "win32" else "gradlew")
+    if not gradlew.is_file():
+        raise FileNotFoundError(f"Gradle wrapper missing at {gradlew}")
+
     output_aab.parent.mkdir(parents=True, exist_ok=True)
+    output_apk.parent.mkdir(parents=True, exist_ok=True)
     if output_aab.is_file():
         output_aab.unlink()
+    if output_apk.is_file():
+        output_apk.unlink()
 
     env = os.environ.copy()
     env["ANDROID_HOME"] = str(android_sdk)
+    env["ANDROID_SDK_ROOT"] = str(android_sdk)
     env["JAVA_HOME"] = str(java_home)
-    env["GRADLE_OPTS"] = "-Dorg.gradle.daemon=false"
+    env["ANDROID_KEYSTORE_PATH"] = str(keystore_path)
+    env["ANDROID_KEYSTORE_PASSWORD"] = keystore_password
+    env["ANDROID_KEY_ALIAS"] = key_alias
+    env["ANDROID_KEY_PASSWORD"] = keystore_password
     env["PATH"] = f"{java_home / 'bin'}{os.pathsep}{env.get('PATH', '')}"
 
     cmd = [
-        str(godot_bin),
-        "--headless",
-        "--path",
-        str(project_dir),
-        "--export-release",
-        "Android",
-        str(output_aab),
+        str(gradlew),
+        "--no-daemon",
+        "bundleRelease",
+        "assembleRelease",
     ]
 
-    try:
-        proc = subprocess.run(cmd, env=env, capture_output=True, text=True, check=False)
-        if proc.returncode != 0 or not output_aab.is_file() or output_aab.stat().st_size == 0:
-            raise RuntimeError(
-                f"Godot AAB export failed (code {proc.returncode}):\n{proc.stderr}\n{proc.stdout}"
-            )
-    finally:
-        gradlew_bat = project_dir / "android" / "build" / ("gradlew.bat" if sys.platform == "win32" else "gradlew")
-        if gradlew_bat.is_file():
-            subprocess.run([str(gradlew_bat), "--stop"], cwd=str(project_dir / "android" / "build"), env=env, capture_output=True, check=False)
+    proc = subprocess.run(cmd, cwd=str(android_dir), env=env, capture_output=True, text=True, check=False)
+    if proc.returncode != 0:
+        raise RuntimeError(
+            f"Capacitor Gradle release build failed (code {proc.returncode}):\n{proc.stderr}\n{proc.stdout}"
+        )
 
-    return output_aab.resolve()
+    built_aab = android_dir / "app" / "build" / "outputs" / "bundle" / "release" / "app-release.aab"
+    built_apk = android_dir / "app" / "build" / "outputs" / "apk" / "release" / "app-release.apk"
+
+    if not built_aab.is_file() or built_aab.stat().st_size == 0:
+        raise RuntimeError(f"Expected AAB output missing at {built_aab}")
+    if not built_apk.is_file() or built_apk.stat().st_size == 0:
+        raise RuntimeError(f"Expected APK output missing at {built_apk}")
+
+    shutil.copy2(built_aab, output_aab)
+    shutil.copy2(built_apk, output_apk)
+    return output_aab.resolve(), output_apk.resolve()
 
 
 def mirror_to_play_store_assets(source_aab: Path, target_dir: Path) -> Path:
@@ -209,31 +261,45 @@ def mirror_to_play_store_assets(source_aab: Path, target_dir: Path) -> Path:
 
 
 def build_android_bundle() -> Path:
-    """Orchestrate the full AAB build and asset delivery pipeline."""
+    """Orchestrate the full Capacitor Android AAB + APK build and staging pipeline."""
     project_dir = Path(__file__).resolve().parent.parent
     android_sdk = resolve_android_sdk()
     java_home = resolve_java_home()
-    godot_bin = resolve_godot_binary()
+    npm_bin = resolve_npm_binary()
 
-    keystore_path = project_dir / "output" / "keystores" / "release.keystore"
+    keystore_dir = project_dir / "output" / "keystores"
+    keystore_path = keystore_dir / "capacitor_release.keystore"
+    key_alias = os.environ.get("ANDROID_KEY_ALIAS", "cartes_magiques")
+    keystore_password = resolve_or_create_local_keystore_password(keystore_dir)
+
     ensure_release_keystore(
         keystore_path=keystore_path,
-        alias="cartes_magiques",
-        password="cartesmagiques",
+        alias=key_alias,
+        password=keystore_password,
         java_home=java_home,
     )
 
+    sync_capacitor_android(project_dir=project_dir, npm_bin=npm_bin)
+
     output_aab = project_dir / "dist" / "les_cartes_magiques.aab"
-    export_aab(
+    output_apk = project_dir / "dist" / "les_cartes_magiques.apk"
+    export_capacitor_android(
         project_dir=project_dir,
         output_aab=output_aab,
-        godot_bin=godot_bin,
+        output_apk=output_apk,
         java_home=java_home,
         android_sdk=android_sdk,
+        keystore_path=keystore_path,
+        key_alias=key_alias,
+        keystore_password=keystore_password,
     )
 
     play_store_dir = project_dir / "play_store_assets"
     staged_aab = mirror_to_play_store_assets(output_aab, play_store_dir)
+    aab_mb = output_aab.stat().st_size / (1024 * 1024)
+    apk_mb = output_apk.stat().st_size / (1024 * 1024)
+    print(f"[INFO] Capacitor Release APK: {output_apk} ({apk_mb:.2f} MB)")
+    print(f"[INFO] Capacitor Release AAB: {staged_aab} ({aab_mb:.2f} MB)")
     return staged_aab
 
 

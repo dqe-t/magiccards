@@ -1,15 +1,18 @@
-"""Automated device screenshot runner and markdown report generator.
+"""Automated multi-screen screenshot runner and markdown report generator (Capacitor/Web).
 
-Generates high-resolution screenshots across multiple device form factors
-(desktop, tablets, phones, phablet, ultrawide) and compiles an inspection
-markdown document.
+Generates high-resolution screenshots across 8 device form factors (desktop,
+tablets, phones, phablet, ultrawide) using a headless Chromium/Edge browser
+against the built Capacitor web app, and compiles an inspection markdown document.
 """
 
 from dataclasses import dataclass
+from functools import partial
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 import shutil
 import subprocess
 import sys
+import threading
 
 
 @dataclass(frozen=True)
@@ -115,48 +118,84 @@ SCREEN_TYPES: list[ScreenType] = [
 ]
 
 
-def find_godot_executable() -> Path:
-    """Locate the godot_console or godot binary in PATH or common project paths."""
-    for binary_name in ("godot_console.exe", "godot.exe", "godot_console", "godot"):
-        found = shutil.which(binary_name)
+def find_browser_executable() -> Path:
+    """Locate a Chromium/Edge binary for headless screenshot capture."""
+    for name in ("msedge.exe", "chrome.exe", "chromium", "google-chrome", "msedge"):
+        found = shutil.which(name)
         if found:
             return Path(found).resolve()
-    raise FileNotFoundError("CRITICAL: Godot executable not found in system PATH.")
+
+    win_candidates = [
+        Path(r"C:\Program Files (x86)\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Microsoft\Edge\Application\msedge.exe"),
+        Path(r"C:\Program Files\Google\Chrome\Application\chrome.exe"),
+    ]
+    for candidate in win_candidates:
+        if candidate.is_file():
+            return candidate.resolve()
+
+    raise FileNotFoundError("CRITICAL: Headless browser executable (Edge/Chrome) not found.")
 
 
-def build_godot_capture_command(godot_path: Path, project_root: Path) -> list[str]:
-    """Construct command-line arguments for screenshot capture with sound disabled."""
+def build_headless_capture_command(
+    browser_path: Path,
+    url: str,
+    output_png: Path,
+    width: int,
+    height: int,
+) -> list[str]:
+    """Construct headless browser CLI arguments with audio strictly muted."""
     return [
-        str(godot_path),
-        "--windowed",
-        "--resolution",
-        "640x480",
-        "--audio-driver",
-        "Dummy",
-        "--path",
-        str(project_root),
-        "-s",
-        "res://scripts/generate_device_screenshots.gd",
+        str(browser_path),
+        "--headless=new",
+        "--disable-gpu",
+        "--mute-audio",
+        "--hide-scrollbars",
+        f"--window-size={width},{height}",
+        f"--screenshot={output_png}",
+        url,
     ]
 
 
-def run_godot_capture(godot_path: Path, project_root: Path) -> None:
-    """Execute Godot screenshot generation script in total silence."""
-    if not godot_path.exists():
-        raise FileNotFoundError(f"CRITICAL: Godot binary not found at '{godot_path}'.")
-    if not project_root.exists():
-        raise FileNotFoundError(f"CRITICAL: Project root not found at '{project_root}'.")
+def run_browser_capture(
+    browser_path: Path,
+    web_dir: Path,
+    output_dir: Path,
+    devices: list[DeviceFormat],
+    screens: list[ScreenType],
+) -> None:
+    """Serve web_dir locally and capture device screenshots silently."""
+    if not browser_path.exists():
+        raise FileNotFoundError(f"CRITICAL: Browser binary not found at '{browser_path}'.")
+    if not web_dir.exists():
+        raise FileNotFoundError(f"CRITICAL: Built web directory not found at '{web_dir}'.")
 
-    script_path = project_root / "scripts" / "generate_device_screenshots.gd"
-    if not script_path.exists():
-        raise FileNotFoundError(f"CRITICAL: Script missing at '{script_path}'.")
+    handler = partial(SimpleHTTPRequestHandler, directory=str(web_dir))
+    server = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    port = server.server_address[1]
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
 
-    cmd = build_godot_capture_command(godot_path, project_root)
-    result = subprocess.run(cmd, cwd=str(project_root), capture_output=True, text=True)
-    if result.returncode != 0:
-        raise RuntimeError(
-            f"Godot screenshot generation failed (code {result.returncode}):\n{result.stderr}\n{result.stdout}"
-        )
+    try:
+        for dev in devices:
+            w_str, h_str = dev.resolution.split("x")
+            w, h = int(w_str), int(h_str)
+            dev_folder = output_dir / dev.device_id
+            dev_folder.mkdir(parents=True, exist_ok=True)
+            for scr in screens:
+                out_png = dev_folder / f"{scr.screen_id}.png"
+                url = (
+                    f"http://127.0.0.1:{port}/index.html"
+                    f"?width={w}&height={h}&dpi={dev.dpi}&inches={dev.diag_inches}&muted=1&screen={scr.screen_id}"
+                )
+                cmd = build_headless_capture_command(browser_path, url, out_png, w, h)
+                res = subprocess.run(cmd, capture_output=True, text=True, check=False)
+                if res.returncode != 0:
+                    raise RuntimeError(
+                        f"Screenshot capture failed for {dev.device_id}/{scr.screen_id}:\n{res.stderr}"
+                    )
+    finally:
+        server.shutdown()
 
 
 def verify_screenshots(output_dir: Path, devices: list[DeviceFormat], screens: list[ScreenType]) -> list[Path]:
@@ -201,7 +240,7 @@ def generate_markdown_report(
     lines: list[str] = [
         "# 🎡 La Roulette Magique - Automated Multi-Screen Test Matrix",
         "",
-        "> **Automated Layout & Visual Verification Report**",
+        "> **Automated Layout & Visual Verification Report (Capacitor Web Runtime)**",
         f"> *Total Device Form Factors:* **{len(devices)}** | *Screens Evaluated:* **{len(screens)}** | *Total Screenshots:* **{len(devices) * len(screens)}**",
         "",
         "---",
@@ -250,21 +289,19 @@ def generate_markdown_report(
 def main() -> int:
     """CLI Entrypoint for screenshot automation."""
     project_root = Path(__file__).resolve().parent.parent
+    web_dir = project_root / "www"
     output_dir = project_root / "output" / "screenshots"
     report_path = project_root / "output" / "device_screenshots_report.md"
 
     output_dir.mkdir(parents=True, exist_ok=True)
-    godot_bin = find_godot_executable()
+    browser_bin = find_browser_executable()
 
-    print(f"[INFO] Using Godot binary: {godot_bin}")
-    print("[INFO] Generating device screenshots via Godot...")
-    run_godot_capture(godot_bin, project_root)
+    print(f"[INFO] Using browser binary: {browser_bin}")
+    run_browser_capture(browser_bin, web_dir, output_dir, SUPPORTED_DEVICES, SCREEN_TYPES)
 
-    print("[INFO] Verifying generated images...")
     verified = verify_screenshots(output_dir, SUPPORTED_DEVICES, SCREEN_TYPES)
     print(f"[INFO] Verified {len(verified)} screenshots.")
 
-    print(f"[INFO] Compiling markdown report: {report_path}")
     generate_markdown_report(output_dir, SUPPORTED_DEVICES, SCREEN_TYPES, report_path)
     print("[SUCCESS] All screenshots and report generated successfully.")
     return 0

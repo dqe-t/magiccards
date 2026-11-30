@@ -1,0 +1,12 @@
+{
+  "appId": "com.laroulettemagique.cartesmagiques",
+  "appName": "Les Cartes Magiques",
+  "webDir": "www",
+  "server": {
+    "androidScheme": "https"
+  },
+  "android": {
+    "backgroundColor": "#FFFFFF",
+    "allowMixedContent": false
+  }
+}

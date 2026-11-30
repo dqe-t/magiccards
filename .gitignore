@@ -9,6 +9,12 @@ venv/
 .venv/
 env/
 
+# Node & Capacitor Web Build
+node_modules/
+www/
+desktop/assets_bundle.zip
+desktop/*.syso
+
 # Build & Distribution artifacts
 build/
 dist/
@@ -28,13 +34,18 @@ scripts/*.mp3
 scripts/*.wav
 scripts/*.ico
 *.keystore
-.gradle/
-android/
 play_store_assets/*.aab
 play_store_assets/*.apk
-
-# Godot 4 cache & import files
-.godot/
-*.import
 tmp/
 
+# Capacitor Android generated/build outputs (track android/ project config in git)
+.gradle/
+android/.gradle/
+android/build/
+android/app/build/
+android/app/release/
+android/local.properties
+android/capacitor-cordova-android-plugins/
+android/app/src/main/assets/public/
+android/app/src/main/assets/capacitor.config.json
+android/app/src/main/assets/capacitor.plugins.json

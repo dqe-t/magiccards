@@ -1,4 +1,4 @@
-"""Unit tests for the asset optimization and backup pipeline."""
+"""Unit tests for the MP4 + MP3 asset optimization and backup pipeline."""
 
 from pathlib import Path
 import subprocess
@@ -13,10 +13,10 @@ from scripts.optimize_assets import (
 
 
 def test_backup_originals_happy_path(tmp_path: Path) -> None:
-    """Test standard happy path for backing up original assets."""
+    """Test standard happy path for backing up original .mp4 and .mp3 assets."""
     source_dir = tmp_path / "source"
     source_dir.mkdir()
-    (source_dir / "test.ogv").write_bytes(b"dummy_video_bytes")
+    (source_dir / "test.mp4").write_bytes(b"dummy_video_bytes")
     sub_dir = source_dir / "sub"
     sub_dir.mkdir()
     (sub_dir / "speech.mp3").write_bytes(b"dummy_audio_bytes")
@@ -26,8 +26,7 @@ def test_backup_originals_happy_path(tmp_path: Path) -> None:
     copied = backup_originals(source_dir, backup_dir)
 
     assert copied == 2
-    assert (backup_dir / ".gdignore").is_file()
-    assert (backup_dir / "test.ogv").is_file()
+    assert (backup_dir / "test.mp4").is_file()
     assert (backup_dir / "sub" / "speech.mp3").is_file()
     assert not (backup_dir / "sub" / "ignore.txt").exists()
 
@@ -43,22 +42,22 @@ def test_backup_originals_raises_on_missing_source(tmp_path: Path) -> None:
 def test_optimize_video_file_raises_on_missing_input(tmp_path: Path) -> None:
     """Failure path 2: optimize_video_file raises FileNotFoundError for missing file."""
     ffmpeg_bin = resolve_ffmpeg_binary()
-    missing_file = tmp_path / "missing.ogv"
-    out_file = tmp_path / "out.ogv"
+    missing_file = tmp_path / "missing.mp4"
+    out_file = tmp_path / "out.mp4"
 
     with pytest.raises(FileNotFoundError, match="Input video file not found"):
-        optimize_video_file(missing_file, out_file, ffmpeg_bin, quality=5)
+        optimize_video_file(missing_file, out_file, ffmpeg_bin, crf=23)
 
 
-def test_optimize_video_file_raises_on_invalid_quality(tmp_path: Path) -> None:
-    """Failure path 3: optimize_video_file raises ValueError for out-of-bounds quality."""
+def test_optimize_video_file_raises_on_invalid_crf(tmp_path: Path) -> None:
+    """Failure path 3: optimize_video_file raises ValueError for out-of-bounds CRF."""
     ffmpeg_bin = resolve_ffmpeg_binary()
-    dummy_input = tmp_path / "input.ogv"
+    dummy_input = tmp_path / "input.mp4"
     dummy_input.write_bytes(b"data")
-    out_file = tmp_path / "out.ogv"
+    out_file = tmp_path / "out.mp4"
 
-    with pytest.raises(ValueError, match="Theora quality must be between 0 and 10"):
-        optimize_video_file(dummy_input, out_file, ffmpeg_bin, quality=99)
+    with pytest.raises(ValueError, match="H.264 CRF must be between 0 and 51"):
+        optimize_video_file(dummy_input, out_file, ffmpeg_bin, crf=99)
 
 
 def test_optimize_audio_file_raises_on_empty_bitrate(tmp_path: Path) -> None:
@@ -77,7 +76,6 @@ def test_optimize_audio_file_happy_path(tmp_path: Path) -> None:
     ffmpeg_bin = resolve_ffmpeg_binary()
     sample_src = tmp_path / "synth_192k.mp3"
 
-    # Generate 0.5s sine tone at 192k stereo
     subprocess.run(
         [
             str(ffmpeg_bin),

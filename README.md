@@ -1,7 +1,7 @@
 # La Roulette Magique (Magic Cards) 🎡
 
 An educational game designed to help young children learn letters (uppercase/lowercase, letter names, and phonetic sounds) and numbers (1 to 20) with bilingual French and English voice support.  
-Developed in **Godot 4** (exportable to **Windows**, **Android**, and **iOS**).
+Built with **Capacitor 6** + **Vite** (HTML5 2D Canvas, Web Audio API, and native H.264 `.mp4` `<video>` playback) targeting **Android**, **iOS**, and **Desktop Web**.
 
 ---
 
@@ -11,7 +11,7 @@ Developed in **Godot 4** (exportable to **Windows**, **Android**, and **iOS**).
   * **"Real Playing Card" Ceiling on Large Displays (27"):** On a 27-inch monitor, cards maintain their ideal physical size (`210×290 px` at 1080p, $\approx 65 \times 90\text{ mm}$, the exact dimensions of a real playing card).
   * **Unified Card Size on Smaller Screens:** On tablets and mobile phones, card size is determined by the screen width available for 5 cards. This size remains strictly consistent whether 3, 4, or 5 cards are dealt.
   * **Adaptive Touch Configuration Grid:** On desktop monitors, all 26 letters fit on a single row; on tablets and phones, letters automatically wrap into two rows of 13 (and numbers into two rows of 10) for comfortable, child-friendly touch targets.
-* **Native Touch & Mouse Support:** Smooth operation via mouse (with custom hand cursor on desktop) and multi-touch on Android/iOS, including full handling for the Android hardware Back button and keyboard `Escape (ESC)`.
+* **Native Touch, Keyboard & Mouse Support:** Smooth operation via mouse (with custom hand cursor on desktop), keyboard profile switching (`ArrowUp` / `ArrowDown` / `Escape`), and multi-touch on Android/iOS, including full handling for the Android hardware Back button (`@capacitor/app`).
 
 ---
 
@@ -19,134 +19,89 @@ Developed in **Godot 4** (exportable to **Windows**, **Android**, and **iOS**).
 
 ### 1. Launch the Game in Development Mode
 ```powershell
-# Native fullscreen
-godot_console.exe --path .
+# Install dependencies once
+npm install
 
-# Windowed simulation for a physical screen size (e.g., 10.1-inch tablet)
-godot_console.exe --path . -- --windowed --width 1280 --height 800 --screen-inches 10.1
+# Start Vite development server
+npm run dev
 
-# 6-inch phone simulation shortcut
+# 6-inch phone simulation shortcut (?width=800&height=400&inches=6.0)
 .\run_phone_6inch.bat
 ```
 
-### 2. Run Headless Godot Unit Tests
+### 2. Run Automated Unit & Integration Tests
 ```powershell
-godot_console.exe --headless --path . -s res://tests/godot/test_runner.gd
+# Web & Capacitor logic/UI test suite (Vitest)
+npm test
+
+# Python asset/build/TTS tooling tests (Pytest)
+python -m pytest -v
 ```
 
 ### 3. Run Automated Multi-Screen Screenshot Matrix
-Captures all game views across 8 device form factors (desktop, tablet, phones, ultrawide) and generates a Markdown inspection report:
+Captures game views across 8 device form factors (desktop, tablet, phones, ultrawide) and generates a Markdown inspection report:
 ```powershell
+npm run build
 python scripts/capture_screenshots.py
 ```
 Output report: `output/device_screenshots_report.md` (screenshots stored in `output/screenshots/`).
 
 ---
 
-## 📦 Export & Distribution
+## 📦 Build & Distribution (Windows `.exe`, Android & iOS)
 
-### 1. Prerequisites: Godot Export Templates
-Before exporting binaries, download and install the export templates matching your Godot engine version (Godot 4.7.2):
-* **Via Godot Editor:** Navigate to `Project` -> `Manage Export Templates...`, then click `Download and Install`.
-* **Via PowerShell CLI:**
-  ```powershell
-  $ver = "4.7.2.stable"
-  $dest = "$env:APPDATA\Godot\export_templates\$ver"
-  New-Item -ItemType Directory -Force -Path $dest | Out-Null
-  Invoke-WebRequest -Uri "https://github.com/godotengine/godot/releases/download/$ver/Godot_v$ver`_export_templates.tpz" -OutFile "$dest\templates.zip"
-  Expand-Archive -Path "$dest\templates.zip" -DestinationPath "$dest\temp" -Force
-  Move-Item -Path "$dest\temp\templates\*" -Destination $dest -Force
-  Remove-Item -Recurse -Force "$dest\temp", "$dest\templates.zip"
-  ```
-
----
-
-### 2. Export for Windows (.exe Standalone)
-
-The `Windows Desktop` preset in `export_presets.cfg` is configured with `binary_format/embed_pck=true`, bundling all game data directly into the executable.
-
+### 1. Build Standalone Windows Executable (`.exe`)
+Builds a single zero-dependency native Windows GUI executable (~41–43 MB, down from ~189 MB in Godot) powered by Go + Edge WebView2:
 ```powershell
-# Create output directory
-New-Item -ItemType Directory -Force -Path dist | Out-Null
+python scripts/build_exe.py
+```
+Output: `dist/les_cartes_magiques.exe` (fullscreen by default, or windowed with `--windowed --width 1280 --height 800 --screen-inches 10.1`).
 
-# Export standalone executable
-godot_console.exe --headless --path . --export-release "Windows Desktop" dist/les_cartes_magiques_godot.exe
+### 2. Build Web Assets & Sync Capacitor
+```powershell
+npm run cap:sync
 ```
 
-The resulting standalone executable `dist/les_cartes_magiques_godot.exe` can be distributed and launched without external dependencies.
-
----
-
-### 3. Export for Android (.apk & .aab)
-
+### 3. Build Signed Android App Bundle (.aab) & Standalone APK (.apk)
 #### Android Prerequisites:
-1. **Android SDK & Command-line Tools:** Android SDK platforms 33/34 and build-tools installed via Android Studio or command-line tools.
+1. **Android SDK & Build-Tools:** Android SDK Platform 34 installed (`ANDROID_HOME` or `%LOCALAPPDATA%\Android\Sdk`).
 2. **OpenJDK 17:** Installed and configured in `PATH` / `JAVA_HOME`.
-3. **Signing Keystores:**
-   * **For Debug:**
-     ```powershell
-     keytool -keyalg RSA -genkeypair -alias androiddebugkey -keypass android -keystore debug.keystore -storepass android -dname "CN=Android Debug,O=Android,C=US" -validity 9999
-     ```
-   * **For Release:** `scripts/build_aab.py` automatically provisions `output/keystores/release.keystore`.
 
-#### Build Standalone APK (Direct Install / Sideloading / Debugging):
-The `Android APK` preset targets `arm64-v8a` by default for a lean, optimized binary (~158 MB).
+Run the automated release build pipeline:
 ```powershell
-godot_console.exe --headless --path . --export-release "Android APK" dist/les_cartes_magiques.apk
+python scripts/build_aab.py
 ```
+This script builds the Vite bundle, syncs Capacitor Android, provisions a local signing keystore in `output/keystores/` (gitignored), runs Gradle `bundleRelease` + `assembleRelease`, and outputs:
+* **Standalone Release APK (~42–45 MB):** `dist/les_cartes_magiques.apk`
+* **Play Store Release AAB (~42–45 MB):** `dist/les_cartes_magiques.aab` (mirrored to `play_store_assets/les_cartes_magiques.aab`)
+
 Install directly to a USB-connected Android device or emulator:
 ```powershell
 adb install -r dist/les_cartes_magiques.apk
 ```
 
-#### Build Android App Bundle (.aab for Google Play Store):
-```powershell
-python scripts/build_aab.py
-```
-The optimized release bundle (~109 MB) is automatically built and staged into `play_store_assets/les_cartes_magiques.aab`.
-
----
-
-### 4. Export for iOS (.ipa / Xcode Project)
-
-Building for iOS requires a macOS machine with Xcode:
+### 3. Export for iOS (macOS + Xcode)
 ```bash
-# Generate full Xcode project in dist/ios/
-mkdir -p dist/ios
-godot --headless --path . --export-release "iOS" dist/ios/les_cartes_magiques.ipa
+npx cap add ios
+npm run build && npx cap sync ios
+npx cap open ios
 ```
-Open the generated project in Xcode to sign it with your Apple Developer account and deploy to iPhone/iPad devices.
 
 ---
 
-## 🗜️ Package Size Optimization & Master Asset Preservation
+## 🗜️ Package Size Optimization (~42–45 MB Total)
 
-The project employs a targeted size-reduction strategy that minimizes mobile download and installation footprints without compromising visual or acoustic quality.
+Migrating from Godot 4 (~158 MB APK / ~109 MB AAB) to Capacitor reduces the Android package size by **~72%**:
 
-### 1. Optimization Summary
-
-| Component | Before | After | Savings | Strategy & Settings |
+| Component | Godot Build | Capacitor Build | Savings | Strategy & Settings |
 | :--- | :--- | :--- | :--- | :--- |
-| **Reward Videos (`.ogv`)** | 58.7 MB | **58.7 MB** | **0 MB (Preserved)** | **Native quality preserved:** Theora re-compression is skipped to prevent color fringing and macroblock artifacts on 2D animations. |
-| **Voice Clips (`.mp3`)** | 62.5 MB | **21.3 MB** | **-41.2 MB (-66%)** | 874 voice clips re-encoded to 64 kbps mono (transparent voice fidelity for speech). |
-| **Export Sanitization (`tmp/*`)** | 6.2 MB | **0.0 MB** | **-6.2 MB (-100%)** | Work directories and test artifacts excluded in `export_presets.cfg`. |
-| **Native Architecture (`.so`)** | 72.7 MB (3 ABIs) | **23.3 MB** | **-49.4 MB (-68%)** | Default `arm64-v8a` target in standalone APK (eliminates redundant 32-bit and x86 runtimes). |
+| **Runtime & App Code** | ~60–80 MB | **~2–4 MB** | **~-74 MB** | Uses Android System WebView + minified Capacitor bridge (no bundled engine `.so`). |
+| **Reward Videos** | 59.62 MB (`.ogv`) | **14.80 MB (`.mp4`)** | **-44.82 MB (-75%)** | Hardware-decoded H.264 `.mp4` via `<video>` instead of Ogg Theora `.ogv`. |
+| **Voice Clips (`.mp3`)** | 21.27 MB | **21.27 MB** | Preserved | 874 bilingual voice clips encoded at 64 kbps mono. |
+| **Fonts + Images** | ~4.84 MB | **~4.84 MB** | Deflate-compressed | 6 bundled TrueType fonts + 11 animal illustrations + SVG icons. |
 
-### 2. High-Quality Master Preservation (`assets_original/`)
-
-To guarantee that master audio and video source files are never lost:
-* **Master Location:** All pristine source audio and video files are archived in `assets_original/` (`assets_original/videos/` and `assets_original/audio/`).
-* **Godot Scanner Protection via `.gdignore`:** The file `assets_original/.gdignore` instructs Godot's asset scanner and exporter to completely ignore this directory during editor imports and packaging.
-* **Automated Optimization Pipeline:** If new voice clips are generated (via `generate_all_audio.py` or `tts_generator.py`), the optimization pipeline can be re-run with:
-  ```powershell
-  python scripts/optimize_assets.py
-  ```
-
----
-
-## 🐍 Original Python Prototype
+### High-Quality Master Preservation (`assets_original/`)
+All pristine master audio and `.mp4` video source files are archived in `assets_original/` and excluded from web/mobile builds. To re-run the FFmpeg asset optimization pipeline:
 ```powershell
-pip install -r requirements.txt
-python main.py
-pytest -v
+python scripts/optimize_assets.py
 ```
