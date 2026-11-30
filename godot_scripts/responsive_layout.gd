@@ -153,7 +153,7 @@ static func compute_card_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 	metrics.corner_radius = mini(int(round(28.0 * card_scale)), metrics.card_width / 6)
 
 	var min_top_y: int = int(round(header_reserve))
-	var centered_y: int = (viewport_h - metrics.card_height) / 2 + int(round(30.0 * (float(viewport_h) / 1080.0)))
+	var centered_y: int = (viewport_h - metrics.card_height) / 2 - int(round(20.0 * (float(viewport_h) / 1080.0)))
 	metrics.card_y = maxi(min_top_y, centered_y)
 	if metrics.card_y + metrics.card_height > viewport_h - int(bottom_margin * 0.5):
 		metrics.card_y = maxi(min_top_y, (viewport_h + min_top_y - metrics.card_height) / 2)
@@ -166,7 +166,7 @@ static func compute_card_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 	var card_bottom: int = metrics.card_y + metrics.card_height
 	var remaining_h: int = maxi(0, viewport_h - card_bottom)
 	var available_pad: int = maxi(0, remaining_h - btn_size)
-	var gap: int = maxi(12, int(round(float(available_pad) * 0.42)))
+	var gap: int = clampi(int(round(float(available_pad) * 0.36)), 14, 96)
 	var btn_y: int = mini(card_bottom + gap, viewport_h - btn_size - 12)
 	if btn_y <= card_bottom + 4 and card_bottom + 4 + btn_size <= viewport_h:
 		btn_y = card_bottom + 4
