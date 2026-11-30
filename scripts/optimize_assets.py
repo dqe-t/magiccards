@@ -2,7 +2,7 @@
 
 Automates:
 1. Preserving pristine high-quality original assets in assets_original/.
-2. Re-encoding reward videos (.ogv) with FFmpeg libtheora at optimal quality.
+2. Re-encoding reward videos (.mp4) with FFmpeg H.264 (libx264) at optimal CRF.
 3. Re-encoding speech audio (.mp3) with FFmpeg at 64k mono.
 """
 
@@ -38,7 +38,7 @@ def resolve_ffmpeg_binary() -> Path:
 
 
 def backup_originals(source_dir: Path, backup_dir: Path) -> int:
-    """Backup media files from source_dir into backup_dir preserving structure.
+    """Backup media files (.mp4, .mp3, .wav) from source_dir into backup_dir preserving structure.
 
     Raises:
         FileNotFoundError: If source_dir does not exist.
@@ -47,16 +47,13 @@ def backup_originals(source_dir: Path, backup_dir: Path) -> int:
         raise FileNotFoundError(f"Source media directory not found: {source_dir}")
 
     backup_dir.mkdir(parents=True, exist_ok=True)
-    gdignore = backup_dir / ".gdignore"
-    if not gdignore.is_file():
-        gdignore.write_text("# Tell Godot to ignore original media assets\n", encoding="utf-8")
 
     copied_count: int = 0
     for root, _, files in os.walk(source_dir):
         rel_root = Path(root).relative_to(source_dir)
         for f in files:
             ext = os.path.splitext(f)[1].lower()
-            if ext in [".ogv", ".mp3", ".wav"]:
+            if ext in [".mp4", ".mp3", ".wav"]:
                 src_file = Path(root) / f
                 dst_file = backup_dir / rel_root / f
                 if not dst_file.is_file():
@@ -71,21 +68,21 @@ def optimize_video_file(
     input_file: Path,
     output_file: Path,
     ffmpeg_bin: Path,
-    quality: int = 5,
+    crf: int = 23,
 ) -> None:
-    """Re-encode a single Theora video using FFmpeg.
+    """Re-encode a single H.264 MP4 video using FFmpeg.
 
     Raises:
         FileNotFoundError: If input_file or ffmpeg_bin does not exist.
-        ValueError: If quality is outside 0..10.
+        ValueError: If crf is outside 0..51.
         RuntimeError: If FFmpeg encoding command fails.
     """
     if not input_file.is_file():
         raise FileNotFoundError(f"Input video file not found: {input_file}")
     if not ffmpeg_bin.is_file():
         raise FileNotFoundError(f"FFmpeg binary not found: {ffmpeg_bin}")
-    if not 0 <= quality <= 10:
-        raise ValueError(f"Theora quality must be between 0 and 10, got {quality}")
+    if not 0 <= crf <= 51:
+        raise ValueError(f"H.264 CRF must be between 0 and 51, got {crf}")
 
     output_file.parent.mkdir(parents=True, exist_ok=True)
     cmd: list[str] = [
@@ -94,11 +91,14 @@ def optimize_video_file(
         "-i",
         str(input_file),
         "-c:v",
-        "libtheora",
-        "-q:v",
-        str(quality),
-        "-c:a",
-        "copy",
+        "libx264",
+        "-crf",
+        str(crf),
+        "-preset",
+        "medium",
+        "-movflags",
+        "+faststart",
+        "-an",
         str(output_file),
     ]
 
@@ -148,10 +148,10 @@ def optimize_audio_file(
 def optimize_all_videos(
     video_dir: Path,
     ffmpeg_bin: Path,
-    quality: int = 5,
+    crf: int = 23,
     max_workers: int = 4,
 ) -> int:
-    """Optimize all .ogv videos in video_dir in-place.
+    """Optimize all .mp4 videos in video_dir in-place.
 
     Raises:
         FileNotFoundError: If video_dir does not exist.
@@ -159,13 +159,13 @@ def optimize_all_videos(
     if not video_dir.is_dir():
         raise FileNotFoundError(f"Video directory not found: {video_dir}")
 
-    video_files: list[Path] = sorted(video_dir.glob("*.ogv"))
+    video_files: list[Path] = sorted(video_dir.glob("*.mp4"))
     if not video_files:
         return 0
 
     def _worker(file_path: Path) -> None:
-        tmp_target = file_path.with_suffix(".tmp.ogv")
-        optimize_video_file(file_path, tmp_target, ffmpeg_bin, quality=quality)
+        tmp_target = file_path.with_suffix(".tmp.mp4")
+        optimize_video_file(file_path, tmp_target, ffmpeg_bin, crf=crf)
         tmp_target.replace(file_path)
 
     with ThreadPoolExecutor(max_workers=max_workers) as executor:
@@ -208,17 +208,7 @@ def run_pipeline(
     optimize_videos: bool = False,
     audio_bitrate: str = "64k",
 ) -> OptimizationSummary:
-    """Execute complete backup and media optimization pipeline.
-
-    Args:
-        project_dir: Root project directory.
-        optimize_videos: Whether to re-encode videos. Defaults to False to
-            preserve original pristine visual quality without Theora artifacts.
-        audio_bitrate: Target bitrate for audio speech re-encoding.
-
-    Raises:
-        FileNotFoundError: If required directories or tools are missing.
-    """
+    """Execute complete backup and media optimization pipeline."""
     ffmpeg_bin = resolve_ffmpeg_binary()
     assets_dir = project_dir / "assets"
     backup_dir = project_dir / "assets_original"
@@ -226,33 +216,28 @@ def run_pipeline(
     if not assets_dir.is_dir():
         raise FileNotFoundError(f"Assets directory not found: {assets_dir}")
 
-    # Calculate initial size
     initial_bytes: int = sum(
         f.stat().st_size
         for f in assets_dir.rglob("*")
-        if f.is_file() and f.suffix.lower() in [".ogv", ".mp3"]
+        if f.is_file() and f.suffix.lower() in [".mp4", ".mp3"]
     )
 
-    # 1. Backup pristine media
     backed_up: int = backup_originals(source_dir=assets_dir, backup_dir=backup_dir)
 
-    # 2. Optimize videos (skipped by default to avoid visual artifacts)
     video_dir = assets_dir / "videos" / "animals"
     v_count: int = 0
     if optimize_videos and video_dir.is_dir():
-        v_count = optimize_all_videos(video_dir=video_dir, ffmpeg_bin=ffmpeg_bin, quality=5)
+        v_count = optimize_all_videos(video_dir=video_dir, ffmpeg_bin=ffmpeg_bin, crf=23)
 
-    # 3. Optimize audio (voice speech is transparently encoded at 64k)
     audio_dir = assets_dir / "audio"
     a_count: int = 0
     if audio_dir.is_dir():
         a_count = optimize_all_audio(audio_dir=audio_dir, ffmpeg_bin=ffmpeg_bin, bitrate=audio_bitrate)
 
-    # Calculate final size
     final_bytes: int = sum(
         f.stat().st_size
         for f in assets_dir.rglob("*")
-        if f.is_file() and f.suffix.lower() in [".ogv", ".mp3"]
+        if f.is_file() and f.suffix.lower() in [".mp4", ".mp3"]
     )
 
     saved_bytes: int = max(0, initial_bytes - final_bytes)

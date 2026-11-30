@@ -1,0 +1,152 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background-color: #ffffff;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+  font-family: 'Bundled Segoe UI', 'Segoe UI', system-ui, sans-serif;
+}
+
+#app-root {
+  position: relative;
+  width: 100vw;
+  height: 100vh;
+  overflow: hidden;
+  background-color: #ffffff;
+}
+
+#app-canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  z-index: 2;
+  touch-action: none;
+}
+
+.reward-video {
+  position: absolute;
+  z-index: 1;
+  pointer-events: none;
+  object-fit: fill;
+  background-color: #ffffff;
+  filter: url(#white-clamp);
+  transform-origin: center center;
+}
+
+.hidden {
+  display: none !important;
+}
+
+.rename-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  background-color: rgba(0, 0, 0, 0.45);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: auto;
+}
+
+.rename-card {
+  width: min(440px, calc(100vw - 32px));
+  min-height: 210px;
+  background: #ffffff;
+  border: 2px solid rgb(180, 180, 190);
+  border-radius: 14px;
+  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.25);
+  padding: 20px 24px;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 12px;
+}
+
+.rename-title {
+  text-align: center;
+  font-size: 20px;
+  font-weight: 700;
+  color: rgb(20, 20, 25);
+}
+
+.rename-input {
+  width: 100%;
+  min-height: 42px;
+  padding: 6px 12px;
+  border-radius: 8px;
+  border: 2px solid rgb(160, 160, 172);
+  font-family: 'Bundled Segoe UI', 'Segoe UI', system-ui, sans-serif;
+  font-size: 18px;
+  font-weight: 600;
+  color: rgb(20, 20, 25);
+  text-align: center;
+  outline: none;
+  user-select: text;
+  -webkit-user-select: text;
+}
+
+.rename-input:focus {
+  border-color: rgb(20, 20, 25);
+}
+
+.rename-error {
+  text-align: center;
+  font-size: 14px;
+  font-weight: 600;
+  color: rgb(215, 45, 45);
+}
+
+.rename-actions {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-top: 2px;
+}
+
+.rename-btn {
+  min-width: 72px;
+  min-height: 44px;
+  border-radius: 10px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  transition: transform 0.1s ease, background-color 0.12s ease;
+}
+
+.rename-btn:active {
+  transform: translateY(1px);
+}
+
+.rename-btn-cancel {
+  background-color: rgb(240, 240, 245);
+  border: 1px solid rgb(190, 190, 200);
+}
+
+.rename-btn-cancel:hover {
+  background-color: rgb(230, 230, 238);
+}
+
+.rename-btn-ok {
+  background-color: rgb(20, 20, 25);
+  border: none;
+}
+
+.rename-btn-ok:hover {
+  background-color: rgb(50, 50, 60);
+}

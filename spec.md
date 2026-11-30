@@ -1,25 +1,25 @@
-# Technical Specification: La Roulette Magique (Godot 4)
+# Technical Specification: La Roulette Magique (Capacitor)
 
 ## 1. Executive Summary & Tech Stack
 
-* **Operating Systems:** Windows Desktop, Android, and iOS
-* **Control:** Mouse (Left Click on Desktop), Multi-touch (Mobile / Tablets)
-* **Core Engine:** Godot 4 (GDScript, Headless Testing & Export Pipeline)
-  * Hardware-accelerated 2D rendering for fluid 60 FPS transitions.
+* **Operating Systems:** Android, iOS, and Desktop Web
+* **Control:** Mouse & Keyboard (Desktop), Multi-touch & Hardware Back Button (Mobile / Tablets)
+* **Core Runtime:** Capacitor 6 + Vite (ES Modules, HTML5 2D Canvas, Web Audio API, Native `<video>`)
+  * Hardware-accelerated HiDPI 2D `<canvas>` rendering and native H.264 `.mp4` video playback for fluid 60 FPS transitions.
   * Adaptive physical dimensioning (27" Desktop, 10" Tablets, 6" Phones).
-  * Low-latency multi-channel audio mixer (`AudioStreamPlayer` / `AudioManager`).
+  * Low-latency multi-channel Web Audio mixer (`AudioContext` / `AudioManager`).
 * **Multi-Profile Configuration Architecture:**
   * 6 user profile slots (`Profile 1` to `Profile 6` by default).
-  * Each profile independently manages its custom name, selected symbols, prompt modes (letter names / sounds), and languages (French / English).
-  * Seamless active profile switching via top navigation bar and in-app profile renaming dialog.
+  * Each profile independently manages its custom name, selected symbols, prompt modes (letter names / sounds), languages (French / English), and 8-slot weighted symbol memory.
+  * Seamless active profile switching via main menu dropdown (with keyboard navigation) or configuration top navigation bar and in-app profile renaming dialog.
 * **TTS Engine:** Gemini 3.8 Flash TTS (`gemini-3.8-flash-tts` / Google Cloud Vertex AI & Text-to-Speech API).
   * Account / Project: `martin.luka.ringring@gmail.com` / `project-16e6ffba-6527-45d1-a6c`.
-  * Encoded to MP3 at 192 kbps (44.1 kHz).
+  * Master clips encoded at 192 kbps (44.1 kHz), optimized for mobile distribution at 64 kbps mono.
   * Pre-generates all audio offline via Python tools in `scripts/` to eliminate runtime latency.
-* **Portability & Distribution:**
-  * Windows Standalone Executable: `dist/les_cartes_magiques_godot.exe` (with embedded PCK).
-  * Android APK Package: `dist/les_cartes_magiques.apk`.
-* **Application Icon:** Custom multi-resolution icon (`assets/images/icons/app_icon.ico` and `.png`) featuring three overlapping cards rotated relative to one another (left tilted card 'A', right tilted card '1', and center card with golden magic star '★').
+* **Portability & Distribution (~42–45 MB Mobile Footprint):**
+  * Android Release APK: `dist/les_cartes_magiques.apk`.
+  * Android Play Store Bundle: `dist/les_cartes_magiques.aab` (mirrored to `play_store_assets/les_cartes_magiques.aab`).
+* **Application Icon:** Custom multi-resolution icon (`assets/images/icons/app_icon.png` and Android adaptive mipmaps) featuring three overlapping cards rotated relative to one another (left tilted card 'A', right tilted card '1', and center card with golden magic star '★').
 
 ---
 
