@@ -319,7 +319,9 @@ static func compute_menu_metrics(viewport_w: int, viewport_h: int, system_dpi: i
 	var total_menu_h: int = m.title_font_size + title_gap + play_sz + gap + sub_sz + sub_gap + sub_sz
 	var min_dd_gap: int = clampi(int(round(18.0 * base_scale)), 12, 32)
 	var min_top_below_dd: int = m.profile_dropdown_rect.end.y + min_dd_gap
-	var base_start_top_y: int = maxi(14, int(round(float(viewport_h) * 0.23))) if viewport_h >= 900 else maxi(12, (viewport_h - total_menu_h) / 2)
+	var avail_top: int = m.profile_dropdown_rect.end.y
+	var avail_h: int = maxi(0, viewport_h - avail_top)
+	var base_start_top_y: int = maxi(12, avail_top + int(round(float(avail_h - total_menu_h) * 0.45)))
 	var start_top_y: int = maxi(min_top_below_dd, base_start_top_y)
 
 	var title_y: int = start_top_y + m.title_font_size / 2

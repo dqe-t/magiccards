@@ -311,8 +311,8 @@ func _test_views(host_control: Control) -> void:
 	assert_eq_str(menu.handle_click(play_center), "PLAY", "MainMenuView Play button triggers PLAY")
 	assert_eq_str(menu.handle_click(menu.btn_config.rect.get_center()), "CONFIG", "MainMenuView Config button triggers CONFIG")
 	assert_eq_str(menu.handle_click(menu.btn_quit.rect.get_center()), "QUIT", "MainMenuView Quit button triggers QUIT")
-	assert_true(menu.metrics.title_center.y < 1080 / 2 - 200, "MainMenuView title is positioned higher on screen")
-	assert_true(menu.btn_play.rect.position.y < 1080 / 2 - 50, "MainMenuView play button is positioned higher on screen")
+	assert_true(menu.metrics.title_center.y > menu.metrics.profile_dropdown_rect.end.y + 120, "MainMenuView title has balanced spacing below profile dropdown")
+	assert_true(menu.btn_play.rect.get_center().y > 1080 / 2 - 60 and menu.btn_play.rect.get_center().y < 1080 / 2 + 60, "MainMenuView play button is optically centered vertically")
 
 	var test_cfg_path: String = "user://test_view_config.json"
 	var cfg: ConfigManager.GameConfigData = ConfigManager.create_default_config()
